@@ -1,0 +1,289 @@
+package com.example.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.local.SemesterType
+import com.example.ui.theme.AppBrandColors
+
+@Composable
+fun GradeAndSemesterSelector(
+  selectedGrade: Int,
+  selectedSemester: SemesterType,
+  onSelect: (Int, SemesterType) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Semester Ganjil / Genap Toggle
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(16.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant)
+        .padding(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      SemesterType.entries.forEach { sem ->
+        val active = sem == selectedSemester
+        val bg by animateColorAsState(
+          targetValue = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+          label = "sem_bg",
+        )
+        val fg by animateColorAsState(
+          targetValue = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+          label = "sem_fg",
+        )
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .clickable { onSelect(selectedGrade, sem) }
+            .padding(vertical = 10.dp)
+            .testTag("semester_tab_${sem.name.lowercase()}"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = sem.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = fg,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+    }
+
+    // Kelas 1..6 Pills
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      (1..6).forEach { grade ->
+        val selected = grade == selectedGrade
+        FilterChip(
+          selected = selected,
+          onClick = { onSelect(grade, selectedSemester) },
+          label = {
+            Text(
+              text = "Kelas $grade",
+              style = MaterialTheme.typography.labelLarge,
+            )
+          },
+          colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          ),
+          modifier = Modifier.testTag("grade_chip_$grade"),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun SyncAndSecurityChip(
+  isOnline: Boolean,
+  pendingCount: Int,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val bg = if (isOnline) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer
+  val fg = if (isOnline) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+  Surface(
+    color = bg,
+    shape = RoundedCornerShape(50),
+    modifier = modifier
+      .clip(RoundedCornerShape(50))
+      .clickable(onClick = onClick)
+      .testTag("sync_status_chip"),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Icon(
+        imageVector = if (isOnline) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+        contentDescription = if (isOnline) "Online" else "Offline",
+        tint = fg,
+        modifier = Modifier.size(16.dp),
+      )
+      Text(
+        text = if (isOnline) {
+          if (pendingCount > 0) "Online • $pendingCount antrean" else "Online • Tersinkron"
+        } else {
+          "Offline • SQLite Aman"
+        },
+        style = MaterialTheme.typography.labelMedium,
+        color = fg,
+      )
+      Icon(
+        imageVector = Icons.Filled.Lock,
+        contentDescription = "Terenkripsi AES-256",
+        tint = fg,
+        modifier = Modifier.size(14.dp),
+      )
+    }
+  }
+}
+
+@Composable
+fun SearchInputBar(
+  query: String,
+  onQueryChange: (String) -> Unit,
+  placeholder: String,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  OutlinedTextField(
+    value = query,
+    onValueChange = onQueryChange,
+    placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyMedium) },
+    leadingIcon = {
+      Icon(
+        imageVector = Icons.Filled.Search,
+        contentDescription = "Cari",
+        tint = MaterialTheme.colorScheme.primary,
+      )
+    },
+    singleLine = true,
+    shape = RoundedCornerShape(16.dp),
+    colors = OutlinedTextFieldDefaults.colors(
+      focusedContainerColor = MaterialTheme.colorScheme.surface,
+      unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+    ),
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag(testTag),
+  )
+}
+
+@Composable
+fun AnimatedAudioBars(isPlaying: Boolean, modifier: Modifier = Modifier) {
+  val transition = rememberInfiniteTransition(label = "audio_bars")
+  val b1 by transition.animateFloat(
+    initialValue = 0.35f,
+    targetValue = 1.0f,
+    animationSpec = infiniteRepeatable(tween(380, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    label = "bar1",
+  )
+  val b2 by transition.animateFloat(
+    initialValue = 0.9f,
+    targetValue = 0.3f,
+    animationSpec = infiniteRepeatable(tween(460, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    label = "bar2",
+  )
+  val b3 by transition.animateFloat(
+    initialValue = 0.45f,
+    targetValue = 0.95f,
+    animationSpec = infiniteRepeatable(tween(320, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    label = "bar3",
+  )
+
+  Row(
+    modifier = modifier.height(22.dp),
+    verticalAlignment = Alignment.Bottom,
+    horizontalArrangement = Arrangement.spacedBy(3.dp),
+  ) {
+    val heights = if (isPlaying) listOf(b1, b2, b3, b2) else listOf(0.3f, 0.3f, 0.3f, 0.3f)
+    heights.forEach { frac ->
+      Box(
+        modifier = Modifier
+          .width(4.dp)
+          .height((20.dp * frac).coerceAtLeast(5.dp))
+          .clip(CircleShape)
+          .background(MaterialTheme.colorScheme.primary)
+      )
+    }
+  }
+}
+
+fun subjectVisual(subject: String): Pair<ImageVector, Color> {
+  return when {
+    subject.contains("Matematika", ignoreCase = true) -> Icons.Filled.Calculate to AppBrandColors.KikiTeal
+    subject.contains("IPAS", ignoreCase = true) -> Icons.Filled.Science to AppBrandColors.LeafGreen
+    subject.contains("Pancasila", ignoreCase = true) -> Icons.Filled.Flag to AppBrandColors.NandoOrange
+    subject.contains("Jawa", ignoreCase = true) -> Icons.Filled.Language to AppBrandColors.GrapePurple
+    subject.contains("Seni", ignoreCase = true) -> Icons.Filled.Brush to AppBrandColors.RosePink
+    else -> Icons.AutoMirrored.Filled.MenuBook to AppBrandColors.GoldStar
+  }
+}
+
+@Composable
+fun PointsBadgePill(points: Int, modifier: Modifier = Modifier) {
+  Surface(
+    color = MaterialTheme.colorScheme.secondaryContainer,
+    shape = RoundedCornerShape(50),
+    modifier = modifier,
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Filled.Star,
+        contentDescription = "Poin Bintang",
+        tint = AppBrandColors.GoldStar,
+        modifier = Modifier.size(16.dp),
+      )
+      Text(
+        text = "$points Poin",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+      )
+    }
+  }
+}

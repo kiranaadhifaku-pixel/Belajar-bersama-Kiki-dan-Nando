@@ -1,0 +1,6 @@
+{
+  "name": "Belajar bersama Kiki dan Nando",
+  "description": "Aplikasi belajar interaktif SD kelas 1-6 Kurikulum Merdeka Jawa Timur dengan narasi audio, kuis anti-kecurangan, cetak soal A4, manajemen siswa, absensi, jadwal, raport digital, dan ekspor PDF/Excel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
