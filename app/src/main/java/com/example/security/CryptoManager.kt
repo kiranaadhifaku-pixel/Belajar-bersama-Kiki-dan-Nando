@@ -33,19 +33,35 @@ object CryptoManager {
   @Volatile
   private var jvmTestFallbackKey: SecretKey? = null
 
+  private fun b64Encode(bytes: ByteArray): String {
+    return try {
+      Base64.encodeToString(bytes, Base64.NO_WRAP)
+    } catch (_: Throwable) {
+      java.util.Base64.getEncoder().encodeToString(bytes)
+    }
+  }
+
+  private fun b64Decode(str: String): ByteArray {
+    return try {
+      Base64.decode(str, Base64.NO_WRAP)
+    } catch (_: Throwable) {
+      java.util.Base64.getDecoder().decode(str)
+    }
+  }
+
   fun generateSalt(): String {
     val bytes = ByteArray(16)
     SecureRandom().nextBytes(bytes)
-    return Base64.encodeToString(bytes, Base64.NO_WRAP)
+    return b64Encode(bytes)
   }
 
   fun hashPassword(password: String, saltBase64: String): String {
-    val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
+    val salt = b64Decode(saltBase64)
     val spec = PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, PBKDF2_KEY_BITS)
     return try {
       val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
       val hash = factory.generateSecret(spec).encoded
-      Base64.encodeToString(hash, Base64.NO_WRAP)
+      b64Encode(hash)
     } finally {
       spec.clearPassword()
     }
@@ -53,8 +69,8 @@ object CryptoManager {
 
   fun verifyPassword(password: String, saltBase64: String, expectedHashBase64: String): Boolean {
     val candidate = hashPassword(password, saltBase64)
-    val a = Base64.decode(candidate, Base64.NO_WRAP)
-    val b = Base64.decode(expectedHashBase64, Base64.NO_WRAP)
+    val a = b64Decode(candidate)
+    val b = b64Decode(expectedHashBase64)
     return MessageDigest.isEqual(a, b)
   }
 
@@ -69,14 +85,14 @@ object CryptoManager {
     val combined = ByteArray(iv.size + encrypted.size)
     System.arraycopy(iv, 0, combined, 0, iv.size)
     System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
-    return ENC_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+    return ENC_PREFIX + b64Encode(combined)
   }
 
   fun decrypt(storedValue: String): String {
     if (storedValue.isEmpty()) return ""
     if (!storedValue.startsWith(ENC_PREFIX)) return storedValue
     return try {
-      val payload = Base64.decode(storedValue.removePrefix(ENC_PREFIX), Base64.NO_WRAP)
+      val payload = b64Decode(storedValue.removePrefix(ENC_PREFIX))
       if (payload.size <= GCM_IV_LENGTH_BYTES) return ""
       val iv = payload.copyOfRange(0, GCM_IV_LENGTH_BYTES)
       val cipherBytes = payload.copyOfRange(GCM_IV_LENGTH_BYTES, payload.size)

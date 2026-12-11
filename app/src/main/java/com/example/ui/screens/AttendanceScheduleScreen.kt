@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,21 +23,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -49,16 +60,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.local.AttendanceEntity
-import com.example.data.local.AttendanceStatus
 import com.example.data.local.ScheduleEntity
 import com.example.data.local.SemesterType
 import com.example.data.local.StudentDecrypted
+import com.example.data.local.StudyLogEntity
+import com.example.data.local.StudyStatus
+import com.example.data.local.SubjectCatalog
 import com.example.data.local.UserRole
 import com.example.ui.components.GradeAndSemesterSelector
 import com.example.ui.components.SearchInputBar
 import com.example.ui.theme.AppBrandColors
+import com.example.utils.FamilyLiveSnapshot
+import com.example.utils.FamilySyncManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,40 +83,60 @@ fun AttendanceScheduleScreen(
   userRole: UserRole,
   selectedGrade: Int,
   selectedSemester: SemesterType,
-  attendanceList: List<AttendanceEntity>,
-  attendanceQuery: String,
+  studyLogs: List<StudyLogEntity>,
+  studyLogQuery: String,
   schedules: List<ScheduleEntity>,
   scheduleDayFilter: Int,
   scheduleQuery: String,
   allStudents: List<StudentDecrypted>,
+  isBroadcasting: Boolean,
+  isParentWatching: Boolean,
+  localIpAddress: String,
+  familyCode: String,
+  liveSnapshot: FamilyLiveSnapshot?,
+  lastSyncStatus: String,
+  onStartChildBroadcast: (String) -> Unit,
+  onStopChildBroadcast: () -> Unit,
+  onStartParentWatch: (String, String) -> Unit,
+  onStopParentWatch: () -> Unit,
+  onSendMotivation: (String, String, String) -> Unit,
+  onExportSnapshotJson: () -> Unit,
+  onImportSnapshotJson: (Uri) -> Unit,
   onGradeSemesterChange: (Int, SemesterType) -> Unit,
-  onAttendanceQueryChange: (String) -> Unit,
-  onSaveAttendance: (AttendanceEntity) -> Unit,
-  onBatchPresent: (Int) -> Unit,
-  onDeleteAttendance: (AttendanceEntity) -> Unit,
+  onStudyLogQueryChange: (String) -> Unit,
+  onSaveStudyLog: (StudyLogEntity) -> Unit,
+  onDeleteStudyLog: (StudyLogEntity) -> Unit,
   onScheduleFilterChange: (Int, String) -> Unit,
   onSaveSchedule: (ScheduleEntity) -> Unit,
   onDeleteSchedule: (ScheduleEntity) -> Unit,
   onOpenSubjectInLearn: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var isScheduleTab by remember { mutableStateOf(false) }
-  var showAttendanceDialog by remember { mutableStateOf(false) }
-  var editingAttendance by remember { mutableStateOf<AttendanceEntity?>(null) }
+  var activeTab by remember { mutableIntStateOf(0) } // 0 = Pantau Real-Time, 1 = Jadwal & Catatan Les
+  var showStudyLogDialog by remember { mutableStateOf(false) }
+  var editingStudyLog by remember { mutableStateOf<StudyLogEntity?>(null) }
   var showScheduleDialog by remember { mutableStateOf(false) }
   var editingSchedule by remember { mutableStateOf<ScheduleEntity?>(null) }
+
+  var pinInput by remember(familyCode) { mutableStateOf(familyCode) }
+  var targetIpInput by remember { mutableStateOf("192.168.1.") }
+  var motivationInput by remember { mutableStateOf("") }
+
+  val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    uri?.let(onImportSnapshotJson)
+  }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
     floatingActionButton = {
-      FloatingActionButton(
-        onClick = {
-          if (isScheduleTab) showScheduleDialog = true else showAttendanceDialog = true
-        },
-        containerColor = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.testTag("add_att_or_sched_fab"),
-      ) {
-        Icon(Icons.Filled.Add, contentDescription = if (isScheduleTab) "Tambah Jadwal" else "Tambah Absensi")
+      if (activeTab == 1) {
+        FloatingActionButton(
+          onClick = { showScheduleDialog = true },
+          containerColor = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.testTag("add_schedule_fab"),
+        ) {
+          Icon(Icons.Filled.Add, contentDescription = "Tambah Jadwal Les")
+        }
       }
     },
   ) { innerPadding ->
@@ -113,9 +148,9 @@ fun AttendanceScheduleScreen(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
-        Text("Absensi & Jadwal Interaktif", style = MaterialTheme.typography.headlineSmall)
+        Text("Pantau Real-Time & Jadwal Les", style = MaterialTheme.typography.headlineSmall)
         Text(
-          "Rekap kehadiran online/offline dan jadwal pelajaran per Kelas & Semester.",
+          "Pantau progres anak secara terpisah antara HP Anak & HP Orang Tua, atau atur jadwal les privat di rumah.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -131,107 +166,229 @@ fun AttendanceScheduleScreen(
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           FilterChip(
-            selected = !isScheduleTab,
-            onClick = { isScheduleTab = false },
-            label = { Text("Absensi Siswa") },
-            modifier = Modifier.weight(1f).testTag("tab_attendance"),
+            selected = activeTab == 0,
+            onClick = { activeTab = 0 },
+            label = { Text("Pantau 2 HP Real-Time") },
+            modifier = Modifier.weight(1f).testTag("tab_realtime_monitor"),
           )
           FilterChip(
-            selected = isScheduleTab,
-            onClick = { isScheduleTab = true },
-            label = { Text("Jadwal Pelajaran") },
+            selected = activeTab == 1,
+            onClick = { activeTab = 1 },
+            label = { Text("Jadwal & Log Les") },
             modifier = Modifier.weight(1f).testTag("tab_schedule"),
           )
         }
       }
 
-      item {
-        GradeAndSemesterSelector(
-          selectedGrade = selectedGrade,
-          selectedSemester = selectedSemester,
-          onSelect = onGradeSemesterChange,
-        )
-      }
-
-      if (!isScheduleTab) {
+      if (activeTab == 0) {
         item {
-          val hadirCount = attendanceList.count { it.status == AttendanceStatus.HADIR.name }
-          val izinCount = attendanceList.count { it.status == AttendanceStatus.IZIN.name }
-          val sakitCount = attendanceList.count { it.status == AttendanceStatus.SAKIT.name }
-          val alpaCount = attendanceList.count { it.status == AttendanceStatus.ALPA.name }
-
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AttendanceSummaryPill("Hadir", hadirCount, MaterialTheme.colorScheme.tertiaryContainer, Modifier.weight(1f))
-            AttendanceSummaryPill("Izin", izinCount, MaterialTheme.colorScheme.primaryContainer, Modifier.weight(1f))
-            AttendanceSummaryPill("Sakit", sakitCount, MaterialTheme.colorScheme.secondaryContainer, Modifier.weight(1f))
-            AttendanceSummaryPill("Alpa", alpaCount, MaterialTheme.colorScheme.errorContainer, Modifier.weight(1f))
-          }
-        }
-
-        item {
-          SearchInputBar(
-            query = attendanceQuery,
-            onQueryChange = onAttendanceQueryChange,
-            placeholder = "Cari nama siswa, status, atau catatan...",
-            testTag = "attendance_search_input",
-          )
-        }
-
-        item {
-          Button(
-            onClick = { onBatchPresent(0) },
-            modifier = Modifier.fillMaxWidth().testTag("batch_attendance_btn"),
-          ) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null)
-            Spacer(modifier = Modifier.size(6.dp))
-            Text("Catat Hadir Semua Siswa Hari Ini")
-          }
-        }
-
-        items(attendanceList, key = { it.id }) { rec ->
-          val statusColor = when (rec.status) {
-            AttendanceStatus.HADIR.name -> MaterialTheme.colorScheme.tertiaryContainer
-            AttendanceStatus.IZIN.name -> MaterialTheme.colorScheme.primaryContainer
-            AttendanceStatus.SAKIT.name -> MaterialTheme.colorScheme.secondaryContainer
-            else -> MaterialTheme.colorScheme.errorContainer
-          }
           Card(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+              containerColor = MaterialTheme.colorScheme.primaryContainer,
+              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.CastConnected, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("Status Koneksi Keluarga", style = MaterialTheme.typography.titleMedium)
+              }
+              Text(lastSyncStatus, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+              Text(
+                "Hubungkan kedua HP di Wi-Fi atau Hotspot yang sama untuk pemantauan langsung tiap 4 detik, atau kirim file snapshot JSON jika beda jaringan.",
+                style = MaterialTheme.typography.bodyMedium,
+              )
+            }
+          }
+        }
+
+        // Child Device Broadcast Section
+        if (userRole == UserRole.ANAK) {
+          item {
+            Card(
+              shape = RoundedCornerShape(20.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Mode HP Anak — Bagikan Progres Live", style = MaterialTheme.typography.titleMedium)
+                Text(
+                  "Alamat IP HP Anak: $localIpAddress (Port ${FamilySyncManager.SYNC_PORT})",
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Bold,
+                )
+                OutlinedTextField(
+                  value = pinInput,
+                  onValueChange = { pinInput = it.filter { c -> c.isDigit() }.take(6) },
+                  label = { Text("Kode PIN Keluarga (4–6 digit)") },
+                  singleLine = true,
+                  modifier = Modifier.fillMaxWidth().testTag("child_family_pin_input"),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Button(
+                    onClick = {
+                      if (isBroadcasting) onStopChildBroadcast() else onStartChildBroadcast(pinInput)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                      containerColor = if (isBroadcasting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.weight(1f).testTag("toggle_child_broadcast_btn"),
+                  ) {
+                    Text(if (isBroadcasting) "Hentikan Siaran" else "Aktifkan Siaran Live")
+                  }
+                  OutlinedButton(
+                    onClick = onExportSnapshotJson,
+                    modifier = Modifier.weight(1f).testTag("export_snapshot_json_btn"),
+                  ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text("Kirim JSON")
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Parent Device Watch Section
+        item {
+          Card(
+            shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Row(
-              modifier = Modifier.padding(14.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Text(
+                if (userRole == UserRole.ORANG_TUA) "Mode HP Orang Tua — Pantau HP Anak" else "Hubungkan HP Orang Tua",
+                style = MaterialTheme.typography.titleMedium,
+              )
+              OutlinedTextField(
+                value = targetIpInput,
+                onValueChange = { targetIpInput = it },
+                label = { Text("Alamat IP HP Anak (mis. 192.168.43.1)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("parent_target_ip_input"),
+              )
+              OutlinedTextField(
+                value = pinInput,
+                onValueChange = { pinInput = it.filter { c -> c.isDigit() }.take(6) },
+                label = { Text("Kode PIN Keluarga") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("parent_family_pin_input"),
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                  onClick = {
+                    if (isParentWatching) onStopParentWatch() else onStartParentWatch(targetIpInput, pinInput)
+                  },
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isParentWatching) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                  ),
+                  modifier = Modifier.weight(1f).testTag("toggle_parent_watch_btn"),
+                ) {
+                  Text(if (isParentWatching) "Putus Pantau" else "Pantau Real-Time")
+                }
+                OutlinedButton(
+                  onClick = { jsonPicker.launch(arrayOf("application/json", "*/*")) },
+                  modifier = Modifier.weight(1f).testTag("import_snapshot_json_btn"),
+                ) {
+                  Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(modifier = Modifier.size(4.dp))
+                  Text("Muat JSON")
+                }
+              }
+            }
+          }
+        }
+
+        // Live Snapshot Dashboard Card
+        liveSnapshot?.let { snap ->
+          item {
+            Card(
+              shape = RoundedCornerShape(22.dp),
+              colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+              ),
+              modifier = Modifier.fillMaxWidth().testTag("live_snapshot_card"),
             ) {
-              Icon(Icons.Filled.FactCheck, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-              Column(modifier = Modifier.weight(1f)) {
-                Text(rec.studentName, style = MaterialTheme.typography.titleMedium)
-                Text("${rec.dateIso} • Kelas ${rec.gradeLevel} • ${rec.note.ifBlank { "-" }}", style = MaterialTheme.typography.bodyMedium)
-              }
-              Surface(color = statusColor, shape = RoundedCornerShape(10.dp)) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Pantauan Langsung: ${snap.childName} (Kelas ${snap.gradeLevel})", style = MaterialTheme.typography.titleLarge)
                 Text(
-                  text = rec.status,
-                  style = MaterialTheme.typography.labelLarge,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                  "Poin: ${snap.totalPoints} • Streak: ${snap.currentStreak} hari • Rata Nilai: ${snap.averageScore}",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
+                val ratio = if (snap.totalMaterialsCount == 0) 0f else snap.completedMaterialsCount.toFloat() / snap.totalMaterialsCount
+                LinearProgressIndicator(
+                  progress = { ratio.coerceIn(0f, 1f) },
+                  modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                )
+                Text("Materi selesai: ${snap.completedMaterialsCount} dari ${snap.totalMaterialsCount} bab", style = MaterialTheme.typography.bodyMedium)
+                if (snap.recentResults.isNotEmpty()) {
+                  Text("Skor Terbaru:", style = MaterialTheme.typography.labelLarge)
+                  snap.recentResults.take(5).forEach { r ->
+                    Text("• ${r.subject} [${r.modeLabel}]: Nilai ${r.score} (${r.correctCount}/${r.totalQuestions})", style = MaterialTheme.typography.bodyMedium)
+                  }
+                }
               }
-              IconButton(onClick = { editingAttendance = rec }) {
-                Icon(Icons.Filled.Edit, contentDescription = "Ubah Absensi")
+            }
+          }
+        }
+
+        // Send Encouragement / Motivation Note
+        item {
+          Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.Favorite, contentDescription = null, tint = AppBrandColors.RosePink)
+                Text("Kirim Kalimat Penyemangat ke HP Anak", style = MaterialTheme.typography.titleMedium)
               }
-              IconButton(onClick = { onDeleteAttendance(rec) }) {
-                Icon(Icons.Filled.Delete, contentDescription = "Hapus Absensi", tint = MaterialTheme.colorScheme.error)
+              OutlinedTextField(
+                value = motivationInput,
+                onValueChange = { motivationInput = it },
+                label = { Text("Tulis kalimat penyemangat untuk ananda...") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth().testTag("send_motivation_input"),
+              )
+              Button(
+                onClick = {
+                  if (motivationInput.isNotBlank()) {
+                    onSendMotivation(if (isParentWatching) targetIpInput else "", pinInput, motivationInput)
+                    motivationInput = ""
+                  }
+                },
+                modifier = Modifier.fillMaxWidth().testTag("send_motivation_btn"),
+              ) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(6.dp))
+                Text("Kirim Penyemangat")
               }
             }
           }
         }
       } else {
+        // Tab 1: Home Schedule & Study Logs
+        item {
+          GradeAndSemesterSelector(
+            selectedGrade = selectedGrade,
+            selectedSemester = selectedSemester,
+            onSelect = onGradeSemesterChange,
+          )
+        }
+
         item {
           SearchInputBar(
             query = scheduleQuery,
             onQueryChange = { onScheduleFilterChange(scheduleDayFilter, it) },
-            placeholder = "Cari mata pelajaran atau nama guru...",
+            placeholder = "Cari mata pelajaran atau metode les...",
             testTag = "schedule_search_input",
           )
         }
@@ -277,17 +434,64 @@ fun AttendanceScheduleScreen(
               Column(modifier = Modifier.weight(1f)) {
                 Text("${dayLabel(item.dayOfWeek)} • ${item.startTime}–${item.endTime}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text(item.subject, style = MaterialTheme.typography.titleMedium)
-                Text("${item.teacherName} • ${item.roomName}", style = MaterialTheme.typography.bodyMedium)
+                Text("${item.tutorModeLabel} • ${item.targetNote}", style = MaterialTheme.typography.bodyMedium)
               }
-              if (userRole == UserRole.GURU) {
-                IconButton(onClick = { editingSchedule = item }) {
-                  Icon(Icons.Filled.Edit, contentDescription = "Ubah Jadwal")
-                }
-                IconButton(onClick = { onDeleteSchedule(item) }) {
-                  Icon(Icons.Filled.Delete, contentDescription = "Hapus Jadwal", tint = MaterialTheme.colorScheme.error)
-                }
+              IconButton(onClick = { editingSchedule = item }) {
+                Icon(Icons.Filled.Edit, contentDescription = "Ubah Jadwal")
+              }
+              IconButton(onClick = { onDeleteSchedule(item) }) {
+                Icon(Icons.Filled.Delete, contentDescription = "Hapus Jadwal", tint = MaterialTheme.colorScheme.error)
               }
               Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Buka Materi", tint = MaterialTheme.colorScheme.primary)
+            }
+          }
+        }
+
+        item {
+          Spacer(modifier = Modifier.height(6.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Catatan Sesi Belajar di Rumah", style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { showStudyLogDialog = true }) {
+              Text("+ Catat Sesi")
+            }
+          }
+        }
+
+        item {
+          SearchInputBar(
+            query = studyLogQuery,
+            onQueryChange = onStudyLogQueryChange,
+            placeholder = "Cari catatan belajar atau mapel...",
+            testTag = "study_log_search_input",
+          )
+        }
+
+        items(studyLogs, key = { "log_${it.id}" }) { log ->
+          Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.padding(12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+              Column(modifier = Modifier.weight(1f)) {
+                Text("${log.subject} (${log.durationMinutes} mnt)", style = MaterialTheme.typography.titleSmall)
+                Text("${log.dateIso} • ${log.studentName} • ${log.note}", style = MaterialTheme.typography.bodyMedium)
+              }
+              IconButton(onClick = { editingStudyLog = log }) {
+                Icon(Icons.Filled.Edit, contentDescription = "Ubah Catatan")
+              }
+              IconButton(onClick = { onDeleteStudyLog(log) }) {
+                Icon(Icons.Filled.Delete, contentDescription = "Hapus Catatan", tint = MaterialTheme.colorScheme.error)
+              }
             }
           }
         }
@@ -295,20 +499,20 @@ fun AttendanceScheduleScreen(
     }
   }
 
-  if (showAttendanceDialog || editingAttendance != null) {
-    AttendanceEditorDialog(
-      initial = editingAttendance,
+  if (showStudyLogDialog || editingStudyLog != null) {
+    StudyLogEditorDialog(
+      initial = editingStudyLog,
       students = allStudents,
       defaultGrade = selectedGrade,
       defaultSemester = selectedSemester,
       onSave = { rec ->
-        onSaveAttendance(rec)
-        showAttendanceDialog = false
-        editingAttendance = null
+        onSaveStudyLog(rec)
+        showStudyLogDialog = false
+        editingStudyLog = null
       },
       onDismiss = {
-        showAttendanceDialog = false
-        editingAttendance = null
+        showStudyLogDialog = false
+        editingStudyLog = null
       },
     )
   }
@@ -332,81 +536,64 @@ fun AttendanceScheduleScreen(
 }
 
 @Composable
-private fun AttendanceSummaryPill(
-  label: String,
-  count: Int,
-  bg: androidx.compose.ui.graphics.Color,
-  modifier: Modifier = Modifier,
-) {
-  Surface(color = bg, shape = RoundedCornerShape(14.dp), modifier = modifier) {
-    Column(
-      modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Text("$count", style = MaterialTheme.typography.titleMedium)
-      Text(label, style = MaterialTheme.typography.labelMedium)
-    }
-  }
-}
-
-@Composable
-private fun AttendanceEditorDialog(
-  initial: AttendanceEntity?,
+private fun StudyLogEditorDialog(
+  initial: StudyLogEntity?,
   students: List<StudentDecrypted>,
   defaultGrade: Int,
   defaultSemester: SemesterType,
-  onSave: (AttendanceEntity) -> Unit,
+  onSave: (StudyLogEntity) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
   var studentName by remember { mutableStateOf(initial?.studentName ?: students.firstOrNull()?.fullName ?: "Bima Pratama") }
   var studentId by remember { mutableStateOf(initial?.studentId ?: students.firstOrNull()?.id ?: 1L) }
   var grade by remember { mutableIntStateOf(initial?.gradeLevel ?: defaultGrade) }
+  var subject by remember { mutableStateOf(initial?.subject ?: SubjectCatalog.MATEMATIKA) }
+  var duration by remember { mutableIntStateOf(initial?.durationMinutes ?: 30) }
   var dateIso by remember { mutableStateOf(initial?.dateIso ?: today) }
   var status by remember {
-    mutableStateOf(initial?.status?.let { runCatching { AttendanceStatus.valueOf(it) }.getOrNull() } ?: AttendanceStatus.HADIR)
+    mutableStateOf(initial?.status?.let { runCatching { StudyStatus.valueOf(it) }.getOrNull() } ?: StudyStatus.SELESAI)
   }
   var note by remember { mutableStateOf(initial?.note ?: "") }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(if (initial == null) "Catat Absensi Baru" else "Ubah Absensi") },
+    title = { Text(if (initial == null) "Catat Sesi Les di Rumah" else "Ubah Catatan Belajar") },
     text = {
       Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (students.isNotEmpty()) {
-          Text("Pilih Cepat Siswa:", style = MaterialTheme.typography.labelLarge)
-          Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            students.forEach { st ->
-              FilterChip(
-                selected = studentId == st.id,
-                onClick = { studentId = st.id; studentName = st.fullName; grade = st.gradeLevel },
-                label = { Text(st.fullName) },
-              )
-            }
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          SubjectCatalog.ALL_SUBJECTS.forEach { subj ->
+            FilterChip(selected = subject == subj, onClick = { subject = subj }, label = { Text(subj) })
           }
         }
-        OutlinedTextField(value = studentName, onValueChange = { studentName = it }, label = { Text("Nama Siswa") }, singleLine = true)
+        OutlinedTextField(value = studentName, onValueChange = { studentName = it }, label = { Text("Nama Anak") }, singleLine = true)
         OutlinedTextField(value = dateIso, onValueChange = { dateIso = it }, label = { Text("Tanggal (YYYY-MM-DD)") }, singleLine = true)
-        Text("Status Kehadiran:", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          AttendanceStatus.entries.forEach { st ->
+          listOf(15, 25, 30, 45).forEach { m ->
+            FilterChip(selected = duration == m, onClick = { duration = m }, label = { Text("$m mnt") })
+          }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          StudyStatus.entries.forEach { st ->
             FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st.label) })
           }
         }
-        OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Keterangan") }, singleLine = true)
+        OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Catatan Orang Tua / Anak") }, minLines = 2)
       }
     },
     confirmButton = {
       Button(
         onClick = {
           onSave(
-            AttendanceEntity(
+            StudyLogEntity(
               id = initial?.id ?: 0L,
               studentId = studentId,
               studentName = studentName.trim(),
               gradeLevel = grade,
               semester = defaultSemester.name,
               dateIso = dateIso.trim().ifBlank { today },
+              subject = subject,
+              durationMinutes = duration,
               status = status.name,
               note = note.trim(),
             )
@@ -426,19 +613,23 @@ private fun ScheduleEditorDialog(
   onSave: (ScheduleEntity) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var subject by remember { mutableStateOf(initial?.subject ?: "Matematika") }
+  var subject by remember { mutableStateOf(initial?.subject ?: SubjectCatalog.MATEMATIKA) }
   var day by remember { mutableIntStateOf(initial?.dayOfWeek ?: 1) }
-  var startTime by remember { mutableStateOf(initial?.startTime ?: "07:30") }
-  var endTime by remember { mutableStateOf(initial?.endTime ?: "08:40") }
-  var teacher by remember { mutableStateOf(initial?.teacherName ?: "Ibu Ratna Sari, S.Pd") }
-  var room by remember { mutableStateOf(initial?.roomName ?: "Ruang ${defaultGrade}A") }
+  var startTime by remember { mutableStateOf(initial?.startTime ?: "16:00") }
+  var endTime by remember { mutableStateOf(initial?.endTime ?: "16:30") }
+  var tutorMode by remember { mutableStateOf(initial?.tutorModeLabel ?: "Les Privat Ringkasan & Latihan") }
+  var targetNote by remember { mutableStateOf(initial?.targetNote ?: "Bahas soal bersama Orang Tua") }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(if (initial == null) "Tambah Jadwal Pelajaran" else "Ubah Jadwal") },
+    title = { Text(if (initial == null) "Tambah Jadwal Les Rumah" else "Ubah Jadwal Les") },
     text = {
       Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Mata Pelajaran") }, singleLine = true)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          SubjectCatalog.ALL_SUBJECTS.forEach { subj ->
+            FilterChip(selected = subject == subj, onClick = { subject = subj }, label = { Text(subj) })
+          }
+        }
         Text("Hari:", style = MaterialTheme.typography.labelLarge)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           (1..6).forEach { d ->
@@ -449,28 +640,26 @@ private fun ScheduleEditorDialog(
           OutlinedTextField(value = startTime, onValueChange = { startTime = it }, label = { Text("Mulai") }, singleLine = true, modifier = Modifier.weight(1f))
           OutlinedTextField(value = endTime, onValueChange = { endTime = it }, label = { Text("Selesai") }, singleLine = true, modifier = Modifier.weight(1f))
         }
-        OutlinedTextField(value = teacher, onValueChange = { teacher = it }, label = { Text("Nama Guru") }, singleLine = true)
-        OutlinedTextField(value = room, onValueChange = { room = it }, label = { Text("Ruang Kelas") }, singleLine = true)
+        OutlinedTextField(value = tutorMode, onValueChange = { tutorMode = it }, label = { Text("Kegiatan Les (Ringkasan/Ujian)") }, singleLine = true)
+        OutlinedTextField(value = targetNote, onValueChange = { targetNote = it }, label = { Text("Target Belajar") }, singleLine = true)
       }
     },
     confirmButton = {
       Button(
         onClick = {
-          if (subject.isNotBlank()) {
-            onSave(
-              ScheduleEntity(
-                id = initial?.id ?: 0L,
-                gradeLevel = initial?.gradeLevel ?: defaultGrade,
-                semester = initial?.semester ?: defaultSemester.name,
-                dayOfWeek = day,
-                startTime = startTime.trim(),
-                endTime = endTime.trim(),
-                subject = subject.trim(),
-                teacherName = teacher.trim(),
-                roomName = room.trim(),
-              )
+          onSave(
+            ScheduleEntity(
+              id = initial?.id ?: 0L,
+              gradeLevel = initial?.gradeLevel ?: defaultGrade,
+              semester = initial?.semester ?: defaultSemester.name,
+              dayOfWeek = day,
+              startTime = startTime.trim(),
+              endTime = endTime.trim(),
+              subject = subject,
+              tutorModeLabel = tutorMode.trim(),
+              targetNote = targetNote.trim(),
             )
-          }
+          )
         },
       ) { Text("Simpan") }
     },

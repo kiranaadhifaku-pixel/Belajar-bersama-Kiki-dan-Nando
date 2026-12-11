@@ -22,10 +22,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.FactCheck
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -68,6 +68,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.local.QuizQuestionEntity
 import com.example.data.local.UserRole
+import com.example.ui.components.ProfileAvatarImage
+import com.example.ui.components.ProfileAvatarPickerDialog
 import com.example.ui.components.SyncAndSecurityChip
 import com.example.ui.screens.AttendanceScheduleScreen
 import com.example.ui.screens.DashboardScreen
@@ -164,12 +166,16 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
   }
 
   val userRole = remember(currentUser.role) {
-    runCatching { UserRole.valueOf(currentUser.role) }.getOrDefault(UserRole.SISWA)
+    runCatching { UserRole.valueOf(currentUser.role) }.getOrDefault(UserRole.ANAK)
   }
 
   val selectedGrade by viewModel.selectedGrade.collectAsStateWithLifecycle()
   val selectedSemester by viewModel.selectedSemester.collectAsStateWithLifecycle()
+  val activeAvatarKey by viewModel.activeAvatarKey.collectAsStateWithLifecycle()
   val materials by viewModel.materials.collectAsStateWithLifecycle()
+  val allMaterials by viewModel.allMaterials.collectAsStateWithLifecycle()
+  val learnGradeAll by viewModel.learnGradeAll.collectAsStateWithLifecycle()
+  val learnSemesterAll by viewModel.learnSemesterAll.collectAsStateWithLifecycle()
   val learnSubjectFilter by viewModel.learnSubjectFilter.collectAsStateWithLifecycle()
   val learnQuery by viewModel.learnQuery.collectAsStateWithLifecycle()
   val isSpeaking by viewModel.ttsPlayer.isSpeaking.collectAsStateWithLifecycle()
@@ -181,13 +187,15 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
   val studentGradeFilter by viewModel.studentGradeFilter.collectAsStateWithLifecycle()
   val studentQuery by viewModel.studentQuery.collectAsStateWithLifecycle()
 
-  val attendanceList by viewModel.attendanceList.collectAsStateWithLifecycle()
-  val attendanceQuery by viewModel.attendanceQuery.collectAsStateWithLifecycle()
+  val studyLogs by viewModel.studyLogs.collectAsStateWithLifecycle()
+  val studyLogQuery by viewModel.studyLogQuery.collectAsStateWithLifecycle()
   val schedules by viewModel.schedules.collectAsStateWithLifecycle()
   val scheduleDayFilter by viewModel.scheduleDayFilter.collectAsStateWithLifecycle()
   val scheduleQuery by viewModel.scheduleQuery.collectAsStateWithLifecycle()
 
   val quizQuestions by viewModel.quizQuestions.collectAsStateWithLifecycle()
+  val quizGradeAll by viewModel.quizGradeAll.collectAsStateWithLifecycle()
+  val quizSemesterAll by viewModel.quizSemesterAll.collectAsStateWithLifecycle()
   val quizSubjectFilter by viewModel.quizSubjectFilter.collectAsStateWithLifecycle()
   val quizQuery by viewModel.quizQuery.collectAsStateWithLifecycle()
 
@@ -198,8 +206,17 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
   val notifications by viewModel.notifications.collectAsStateWithLifecycle()
   val syncQueue by viewModel.syncQueue.collectAsStateWithLifecycle()
 
+  val isBroadcasting by viewModel.isBroadcasting.collectAsStateWithLifecycle()
+  val isParentWatching by viewModel.isParentWatching.collectAsStateWithLifecycle()
+  val localIpAddress by viewModel.localIpAddress.collectAsStateWithLifecycle()
+  val familyCode by viewModel.familyCode.collectAsStateWithLifecycle()
+  val liveSnapshot by viewModel.liveSnapshot.collectAsStateWithLifecycle()
+  val importedSnapshot by viewModel.importedSnapshot.collectAsStateWithLifecycle()
+  val lastSyncStatus by viewModel.lastSyncStatus.collectAsStateWithLifecycle()
+
   var showNotificationsDialog by remember { mutableStateOf(false) }
   var showSyncDialog by remember { mutableStateOf(false) }
+  var showAvatarPicker by remember { mutableStateOf(false) }
   var launchedQuizQuestions by remember { mutableStateOf<List<QuizQuestionEntity>?>(null) }
   var launchedQuizTitle by remember { mutableStateOf<String?>(null) }
 
@@ -210,11 +227,11 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
   val tabs = remember {
     listOf(
       NavTab(ROUTE_DASHBOARD, "Beranda", Icons.Filled.Home),
-      NavTab(ROUTE_LEARN, "Belajar", Icons.AutoMirrored.Filled.MenuBook),
-      NavTab(ROUTE_QUIZ, "Kuis", Icons.Filled.Quiz),
-      NavTab(ROUTE_STUDENTS, "Siswa", Icons.Filled.Groups),
-      NavTab(ROUTE_ATTENDANCE, "Absensi", Icons.Filled.FactCheck),
-      NavTab(ROUTE_REPORTS, "Laporan", Icons.AutoMirrored.Filled.Assignment),
+      NavTab(ROUTE_LEARN, "Les", Icons.AutoMirrored.Filled.MenuBook),
+      NavTab(ROUTE_QUIZ, "25 Soal", Icons.Filled.Quiz),
+      NavTab(ROUTE_ATTENDANCE, "Pantau", Icons.Filled.CastConnected),
+      NavTab(ROUTE_STUDENTS, "Profil", Icons.Filled.Person),
+      NavTab(ROUTE_REPORTS, "Raport", Icons.AutoMirrored.Filled.Assignment),
     )
   }
 
@@ -251,6 +268,18 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
               pendingCount = pendingSyncCount,
               onClick = { showSyncDialog = true },
             )
+            IconButton(
+              onClick = { showAvatarPicker = true },
+              modifier = Modifier.testTag("topbar_avatar_btn"),
+            ) {
+              ProfileAvatarImage(
+                avatarKey = activeAvatarKey,
+                role = userRole,
+                size = 34.dp,
+                contentDescription = "Pilih Foto Profil",
+                borderWidth = 1.5.dp,
+              )
+            }
             IconButton(
               onClick = { showNotificationsDialog = true },
               modifier = Modifier.testTag("open_notifications_btn"),
@@ -326,24 +355,30 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
             composable(ROUTE_DASHBOARD) {
               DashboardScreen(
                 user = currentUser,
+                activeAvatarKey = activeAvatarKey,
                 selectedGrade = selectedGrade,
                 selectedSemester = selectedSemester,
                 students = allStudents,
+                allMaterials = allMaterials,
                 badges = badges,
                 results = examResults,
                 schedules = schedules,
                 notifications = notifications,
+                isBroadcasting = isBroadcasting,
+                isParentWatching = isParentWatching,
                 onGradeSemesterChange = viewModel::setGradeAndSemester,
                 onNavigateTab = ::navigateTab,
                 onOpenNotifications = { showNotificationsDialog = true },
+                onOpenAvatarPicker = { showAvatarPicker = true },
               )
             }
 
             composable(ROUTE_LEARN) {
               LearnScreen(
-                userRole = userRole,
                 selectedGrade = selectedGrade,
                 selectedSemester = selectedSemester,
+                allGradesScope = learnGradeAll,
+                allSemestersScope = learnSemesterAll,
                 subjectFilter = learnSubjectFilter,
                 searchQuery = learnQuery,
                 materials = materials,
@@ -351,6 +386,7 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
                 activeMaterialId = activeMaterialId,
                 speechRate = speechRate,
                 onGradeSemesterChange = viewModel::setGradeAndSemester,
+                onScopeChange = viewModel::setLearnScope,
                 onFilterChange = viewModel::setLearnFilter,
                 onToggleAudio = viewModel::toggleSpeakMaterial,
                 onStopAudio = viewModel.ttsPlayer::stop,
@@ -358,14 +394,14 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
                 onCompleteMaterial = viewModel::completeMaterial,
                 onStartMaterialQuiz = { mat ->
                   scope.launch {
-                    val matQs = viewModel.loadQuestionsForMaterial(mat.id)
-                    val fallback = if (matQs.isNotEmpty()) matQs else viewModel.loadQuestionsForExam(mat.gradeLevel, selectedSemester, mat.subject)
+                    val pack = viewModel.loadAll25QuestionsForSubject(mat.subject)
+                    val fallback = if (pack.isNotEmpty()) pack else viewModel.loadQuestionsForMaterial(mat.id)
                     if (fallback.isNotEmpty()) {
                       launchedQuizQuestions = fallback
-                      launchedQuizTitle = "Kuis: ${mat.title}"
+                      launchedQuizTitle = "Latihan 25 Soal • ${mat.subject}"
                       navigateTab(ROUTE_QUIZ)
                     } else {
-                      viewModel.showMessage("Belum ada soal untuk materi ini. Gunakan Bank Soal untuk menambah soal.")
+                      viewModel.showMessage("Belum ada soal untuk mata pelajaran ini.")
                     }
                   }
                 },
@@ -376,9 +412,10 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
 
             composable(ROUTE_QUIZ) {
               QuizExamScreen(
-                userRole = userRole,
                 selectedGrade = selectedGrade,
                 selectedSemester = selectedSemester,
+                allGradesScope = quizGradeAll,
+                allSemestersScope = quizSemesterAll,
                 subjectFilter = quizSubjectFilter,
                 searchQuery = quizQuery,
                 questions = quizQuestions,
@@ -389,7 +426,9 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
                   launchedQuizTitle = null
                 },
                 onGradeSemesterChange = viewModel::setGradeAndSemester,
+                onScopeChange = viewModel::setQuizScope,
                 onFilterChange = viewModel::setQuizFilter,
+                onLoadAll25ForSubject = viewModel::loadAll25QuestionsForSubject,
                 onSaveQuestion = viewModel::saveQuestion,
                 onDeleteQuestion = viewModel::deleteQuestion,
                 onImportExcel = viewModel::importQuestionsFromUri,
@@ -401,10 +440,13 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
 
             composable(ROUTE_STUDENTS) {
               StudentsScreen(
+                userRole = userRole,
+                activeAvatarKey = activeAvatarKey,
                 gradeFilter = studentGradeFilter,
                 searchQuery = studentQuery,
                 students = students,
                 onFilterChange = viewModel::setStudentFilter,
+                onOpenAvatarPicker = { showAvatarPicker = true },
                 onSaveStudent = viewModel::saveStudent,
                 onDeleteStudent = viewModel::deleteStudent,
                 onExportPdf = { viewModel.exportStudentsPdf(context) },
@@ -417,17 +459,29 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
                 userRole = userRole,
                 selectedGrade = selectedGrade,
                 selectedSemester = selectedSemester,
-                attendanceList = attendanceList,
-                attendanceQuery = attendanceQuery,
+                studyLogs = studyLogs,
+                studyLogQuery = studyLogQuery,
                 schedules = schedules,
                 scheduleDayFilter = scheduleDayFilter,
                 scheduleQuery = scheduleQuery,
                 allStudents = allStudents,
+                isBroadcasting = isBroadcasting,
+                isParentWatching = isParentWatching,
+                localIpAddress = localIpAddress,
+                familyCode = familyCode,
+                liveSnapshot = importedSnapshot ?: liveSnapshot,
+                lastSyncStatus = lastSyncStatus,
+                onStartChildBroadcast = viewModel::startChildBroadcast,
+                onStopChildBroadcast = viewModel::stopChildBroadcast,
+                onStartParentWatch = viewModel::startParentWatch,
+                onStopParentWatch = viewModel::stopParentWatch,
+                onSendMotivation = viewModel::sendMotivationToChildDevice,
+                onExportSnapshotJson = { viewModel.exportFamilySnapshotJson(context) },
+                onImportSnapshotJson = viewModel::importFamilySnapshotFromUri,
                 onGradeSemesterChange = viewModel::setGradeAndSemester,
-                onAttendanceQueryChange = { viewModel.setAttendanceFilter("", it) },
-                onSaveAttendance = viewModel::saveAttendance,
-                onBatchPresent = viewModel::markBatchPresentToday,
-                onDeleteAttendance = viewModel::deleteAttendance,
+                onStudyLogQueryChange = viewModel::setStudyLogQuery,
+                onSaveStudyLog = viewModel::saveStudyLog,
+                onDeleteStudyLog = viewModel::deleteStudyLog,
                 onScheduleFilterChange = viewModel::setScheduleFilter,
                 onSaveSchedule = viewModel::saveSchedule,
                 onDeleteSchedule = viewModel::deleteSchedule,
@@ -446,7 +500,8 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
                 searchQuery = reportQuery,
                 results = examResults,
                 students = allStudents,
-                attendanceList = attendanceList,
+                allMaterials = allMaterials,
+                studyLogs = studyLogs,
                 onGradeSemesterChange = viewModel::setGradeAndSemester,
                 onReportFilterChange = viewModel::setReportFilter,
                 onExportPdf = { viewModel.exportReportPdf(context) },
@@ -475,6 +530,16 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
       syncQueue = syncQueue,
       onSyncNow = viewModel::syncNow,
       onDismiss = { showSyncDialog = false },
+    )
+  }
+
+  if (showAvatarPicker) {
+    ProfileAvatarPickerDialog(
+      currentAvatarKey = activeAvatarKey,
+      role = userRole,
+      onSelectPreset = viewModel::selectAvatarPreset,
+      onPickGalleryImage = viewModel::selectAvatarFromGallery,
+      onDismiss = { showAvatarPicker = false },
     )
   }
 }

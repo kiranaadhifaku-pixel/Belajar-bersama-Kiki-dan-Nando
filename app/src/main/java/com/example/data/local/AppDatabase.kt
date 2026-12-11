@@ -14,13 +14,13 @@ import kotlinx.coroutines.withContext
     LearningMaterialEntity::class,
     QuizQuestionEntity::class,
     ExamResultEntity::class,
-    AttendanceEntity::class,
+    StudyLogEntity::class,
     ScheduleEntity::class,
     BadgeEntity::class,
     NotificationEntity::class,
     SyncQueueEntity::class,
   ],
-  version = 1,
+  version = 2,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,7 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
   abstract fun materialDao(): MaterialDao
   abstract fun quizDao(): QuizDao
   abstract fun examResultDao(): ExamResultDao
-  abstract fun attendanceDao(): AttendanceDao
+  abstract fun studyLogDao(): StudyLogDao
   abstract fun scheduleDao(): ScheduleDao
   abstract fun badgeDao(): BadgeDao
   abstract fun notificationDao(): NotificationDao
@@ -46,7 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
     if (materialDao().count() == 0) {
       val materials = CurriculumSeeder.buildInitialMaterials()
       materialDao().insertAll(materials)
-      val persistedMaterials = CurriculumSeeder.buildInitialMaterials()
+      val persistedMaterials = materialDao().getAllOnce()
       if (quizDao().count() == 0) {
         quizDao().insertAll(CurriculumSeeder.buildInitialQuestions(persistedMaterials))
       }
@@ -57,8 +57,8 @@ abstract class AppDatabase : RoomDatabase() {
     if (badgeDao().count() == 0) {
       badgeDao().insertAll(CurriculumSeeder.buildInitialBadges())
     }
-    if (attendanceDao().count() == 0) {
-      attendanceDao().insertAll(CurriculumSeeder.buildInitialAttendance())
+    if (studyLogDao().count() == 0) {
+      studyLogDao().insertAll(CurriculumSeeder.buildInitialStudyLogs())
     }
     if (examResultDao().count() == 0) {
       examResultDao().insertAll(CurriculumSeeder.buildInitialResults())

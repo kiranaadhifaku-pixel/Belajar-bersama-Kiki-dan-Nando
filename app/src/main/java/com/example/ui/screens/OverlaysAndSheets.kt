@@ -54,17 +54,18 @@ fun NotificationsDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             items(notifications, key = { it.id }) { n ->
+              val cardBg = if (n.isRead) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer
+              val cardFg = if (n.isRead) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer
               Surface(
-                color = if (n.isRead) MaterialTheme.colorScheme.surfaceVariant
-                else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                color = cardBg,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                   .fillMaxWidth()
                   .clickable { onMarkRead(n.id) },
               ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                  Text(n.title, style = MaterialTheme.typography.titleSmall)
-                  Text(n.message, style = MaterialTheme.typography.bodyMedium)
+                  Text(n.title, style = MaterialTheme.typography.titleSmall, color = cardFg)
+                  Text(n.message, style = MaterialTheme.typography.bodyMedium, color = cardFg)
                 }
               }
             }
@@ -113,10 +114,11 @@ fun SyncAndSecurityDialog(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+            Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
             Text(
-              "Keamanan Aktif: Privasi siswa (NISN, Wali, Kontak) dienkripsi AES-256-GCM via AndroidKeyStore & kata sandi di-hash PBKDF2-HMAC-SHA256.",
+              "Keamanan Aktif: Data profil anak & orang tua dienkripsi AES-256-GCM via AndroidKeyStore & kata sandi di-hash PBKDF2-HMAC-SHA256.",
               style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
           }
         }

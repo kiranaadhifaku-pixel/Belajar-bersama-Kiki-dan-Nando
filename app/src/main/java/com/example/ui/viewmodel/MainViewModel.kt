@@ -8,8 +8,6 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
-import com.example.data.local.AttendanceEntity
-import com.example.data.local.AttendanceStatus
 import com.example.data.local.BadgeEntity
 import com.example.data.local.ExamResultEntity
 import com.example.data.local.LearningMaterialEntity
@@ -18,13 +16,18 @@ import com.example.data.local.QuizQuestionEntity
 import com.example.data.local.ScheduleEntity
 import com.example.data.local.SemesterType
 import com.example.data.local.StudentDecrypted
+import com.example.data.local.StudyLogEntity
+import com.example.data.local.SubjectCatalog
 import com.example.data.local.SyncQueueEntity
 import com.example.data.local.UserEntity
 import com.example.data.local.UserRole
 import com.example.data.preferences.SessionManager
 import com.example.data.repository.AppRepository
+import com.example.ui.components.savePickedAvatarToInternalStorage
 import com.example.utils.ConnectivityObserver
 import com.example.utils.ExcelHelper
+import com.example.utils.FamilyLiveSnapshot
+import com.example.utils.FamilySyncManager
 import com.example.utils.PdfPrintHelper
 import com.example.utils.TtsAudioPlayer
 import kotlinx.coroutines.Dispatchers
@@ -37,12 +40,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 data class AuthUiState(
   val isLoading: Boolean = true,
@@ -59,6 +60,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val sessionManager = SessionManager(application)
   val connectivity = ConnectivityObserver(application)
   val ttsPlayer = TtsAudioPlayer(application)
+  val familySync = FamilySyncManager(application)
 
   private val _authState = MutableStateFlow(AuthUiState())
   val authState: StateFlow<AuthUiState> = _authState.asStateFlow()
@@ -69,35 +71,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _selectedSemester = MutableStateFlow(SemesterType.GANJIL)
   val selectedSemester: StateFlow<SemesterType> = _selectedSemester.asStateFlow()
 
+  private val _activeAvatarKey = MutableStateFlow<String?>(null)
+  val activeAvatarKey: StateFlow<String?> = _activeAvatarKey.asStateFlow()
+
   // Search & Filter states
+  private val _learnGradeAll = MutableStateFlow(true)
+  val learnGradeAll: StateFlow<Boolean> = _learnGradeAll.asStateFlow()
+  private val _learnSemesterAll = MutableStateFlow(true)
+  val learnSemesterAll: StateFlow<Boolean> = _learnSemesterAll.asStateFlow()
   private val _learnSubjectFilter = MutableStateFlow("Semua")
   val learnSubjectFilter: StateFlow<String> = _learnSubjectFilter.asStateFlow()
   private val _learnQuery = MutableStateFlow("")
   val learnQuery: StateFlow<String> = _learnQuery.asStateFlow()
 
-  private val _studentGradeFilter = MutableStateFlow(0) // 0 = Semua kelas
+  private val _studentGradeFilter = MutableStateFlow(0)
   val studentGradeFilter: StateFlow<Int> = _studentGradeFilter.asStateFlow()
   private val _studentQuery = MutableStateFlow("")
   val studentQuery: StateFlow<String> = _studentQuery.asStateFlow()
 
-  private val _attendanceDateFilter = MutableStateFlow("")
-  val attendanceDateFilter: StateFlow<String> = _attendanceDateFilter.asStateFlow()
-  private val _attendanceQuery = MutableStateFlow("")
-  val attendanceQuery: StateFlow<String> = _attendanceQuery.asStateFlow()
+  private val _studyLogQuery = MutableStateFlow("")
+  val studyLogQuery: StateFlow<String> = _studyLogQuery.asStateFlow()
 
-  private val _scheduleDayFilter = MutableStateFlow(0) // 0 = Semua hari
+  private val _scheduleDayFilter = MutableStateFlow(0)
   val scheduleDayFilter: StateFlow<Int> = _scheduleDayFilter.asStateFlow()
   private val _scheduleQuery = MutableStateFlow("")
   val scheduleQuery: StateFlow<String> = _scheduleQuery.asStateFlow()
 
-  private val _quizSubjectFilter = MutableStateFlow("Semua")
+  private val _quizGradeAll = MutableStateFlow(true)
+  val quizGradeAll: StateFlow<Boolean> = _quizGradeAll.asStateFlow()
+  private val _quizSemesterAll = MutableStateFlow(true)
+  val quizSemesterAll: StateFlow<Boolean> = _quizSemesterAll.asStateFlow()
+  private val _quizSubjectFilter = MutableStateFlow(SubjectCatalog.MATEMATIKA)
   val quizSubjectFilter: StateFlow<String> = _quizSubjectFilter.asStateFlow()
   private val _quizQuery = MutableStateFlow("")
   val quizQuery: StateFlow<String> = _quizQuery.asStateFlow()
 
   private val _reportQuery = MutableStateFlow("")
   val reportQuery: StateFlow<String> = _reportQuery.asStateFlow()
-  private val _reportSemesterAll = MutableStateFlow(false)
+  private val _reportSemesterAll = MutableStateFlow(true)
   val reportSemesterAll: StateFlow<Boolean> = _reportSemesterAll.asStateFlow()
 
   private val _snackbarMessage = MutableStateFlow<String?>(null)
@@ -109,10 +120,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val materials: StateFlow<List<LearningMaterialEntity>> = combine(
     _selectedGrade,
     _selectedSemester,
-    _learnSubjectFilter,
-    _learnQuery,
-  ) { grade, sem, subj, q -> Quad(grade, sem, subj, q) }
-    .flatMapLatest { (grade, sem, subj, q) -> repository.observeMaterials(grade, sem, subj, q) }
+    _learnGradeAll,
+    _learnSemesterAll,
+    combine(_learnSubjectFilter, _learnQuery) { s, q -> s to q },
+  ) { grade, sem, allG, allS, (subj, q) ->
+    MaterialFilter(
+      grade = if (allG) 0 else grade,
+      semester = if (allS) "ALL" else sem.name,
+      subject = subj,
+      query = q,
+    )
+  }.flatMapLatest { f -> repository.observeMaterials(f.grade, f.semester, f.subject, f.query) }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val allMaterials: StateFlow<List<LearningMaterialEntity>> = repository.observeAllMaterials()
@@ -125,13 +143,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val allStudents: StateFlow<List<StudentDecrypted>> = repository.observeStudents(0, "")
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-  val attendanceList: StateFlow<List<AttendanceEntity>> = combine(
+  val studyLogs: StateFlow<List<StudyLogEntity>> = combine(
     _studentGradeFilter,
     _selectedSemester,
-    _attendanceDateFilter,
-    _attendanceQuery,
-  ) { g, sem, d, q -> Quad(g, sem, d, q) }
-    .flatMapLatest { (g, sem, d, q) -> repository.observeAttendance(g, sem, d, q) }
+    _studyLogQuery,
+  ) { g, sem, q -> Triple(g, sem, q) }
+    .flatMapLatest { (g, sem, q) -> repository.observeStudyLogs(g, sem, q) }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val schedules: StateFlow<List<ScheduleEntity>> = combine(
@@ -146,10 +163,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val quizQuestions: StateFlow<List<QuizQuestionEntity>> = combine(
     _selectedGrade,
     _selectedSemester,
-    _quizSubjectFilter,
-    _quizQuery,
-  ) { g, sem, subj, q -> Quad(g, sem, subj, q) }
-    .flatMapLatest { (g, sem, subj, q) -> repository.observeQuestions(g, sem, subj, q) }
+    _quizGradeAll,
+    _quizSemesterAll,
+    combine(_quizSubjectFilter, _quizQuery) { s, q -> s to q },
+  ) { grade, sem, allG, allS, (subj, q) ->
+    MaterialFilter(
+      grade = if (allG) 0 else grade,
+      semester = if (allS) "ALL" else sem.name,
+      subject = subj,
+      query = q,
+    )
+  }.flatMapLatest { f -> repository.observeQuestions(f.grade, f.semester, f.subject, f.query) }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val examResults: StateFlow<List<ExamResultEntity>> = combine(
@@ -157,7 +181,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _selectedSemester,
     _reportSemesterAll,
     _reportQuery,
-  ) { g, sem, allSem, q ->
+  ) { _, sem, allSem, q ->
     Triple(0, if (allSem) "ALL" else sem.name, q)
   }.flatMapLatest { (g, semStr, q) -> repository.observeResults(g, semStr, q) }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -166,12 +190,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val notifications: StateFlow<List<NotificationEntity>> = _authState.flatMapLatest { state ->
-    val role = runCatching { UserRole.valueOf(state.currentUser?.role ?: "SISWA") }.getOrDefault(UserRole.SISWA)
+    val role = runCatching { UserRole.valueOf(state.currentUser?.role ?: "ANAK") }.getOrDefault(UserRole.ANAK)
     repository.observeNotifications(role)
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val unreadNotifCount: StateFlow<Int> = _authState.flatMapLatest { state ->
-    val role = runCatching { UserRole.valueOf(state.currentUser?.role ?: "SISWA") }.getOrDefault(UserRole.SISWA)
+    val role = runCatching { UserRole.valueOf(state.currentUser?.role ?: "ANAK") }.getOrDefault(UserRole.ANAK)
     repository.observeUnreadNotifications(role)
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
@@ -181,12 +205,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val pendingSyncCount: StateFlow<Int> = repository.observePendingSyncCount()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
+  // Real-time Family Sync StateFlows
+  val isBroadcasting: StateFlow<Boolean> = familySync.isBroadcasting
+  val isParentWatching: StateFlow<Boolean> = familySync.isParentWatching
+  val localIpAddress: StateFlow<String> = familySync.localIpAddress
+  val familyCode: StateFlow<String> = familySync.familyCode
+  val liveSnapshot: StateFlow<FamilyLiveSnapshot?> = familySync.liveSnapshot
+  val lastSyncStatus: StateFlow<String> = familySync.lastSyncStatus
+
   init {
+    familySync.configureCallbacks(
+      provider = {
+        val id = _authState.value.currentUser?.linkedStudentId ?: 1L
+        runBlocking { repository.buildLiveSnapshot(id) }
+      },
+      onMotivation = { note ->
+        viewModelScope.launch {
+          val id = _authState.value.currentUser?.linkedStudentId ?: 1L
+          repository.updateMotivationNote(id, note)
+          _snackbarMessage.value = "Pesan Penyemangat dari Orang Tua: \"$note\""
+        }
+      },
+    )
+
     viewModelScope.launch {
       repository.ensureSeeded()
       sessionManager.sessionFlow.collect { prefs ->
         _selectedGrade.value = prefs.selectedGrade
         _selectedSemester.value = prefs.selectedSemester
+        _activeAvatarKey.value = prefs.avatarKey
         val user = prefs.userId?.let { repository.getUserById(it) }
         _authState.value = _authState.value.copy(isLoading = false, currentUser = user)
       }
@@ -196,10 +243,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun clearSnackbar() { _snackbarMessage.value = null }
   fun showMessage(msg: String) { _snackbarMessage.value = msg }
 
+  fun selectAvatarPreset(presetKey: String) {
+    val userId = _authState.value.currentUser?.id ?: return
+    _activeAvatarKey.value = presetKey
+    viewModelScope.launch {
+      sessionManager.saveUserAvatar(userId, presetKey)
+      _snackbarMessage.value = "Foto profil berhasil diperbarui!"
+    }
+  }
+
+  fun selectAvatarFromGallery(uri: Uri) {
+    val userId = _authState.value.currentUser?.id ?: return
+    viewModelScope.launch {
+      val saved = withContext(Dispatchers.IO) {
+        savePickedAvatarToInternalStorage(getApplication(), uri, userId)
+      }
+      if (saved != null) {
+        _activeAvatarKey.value = saved
+        sessionManager.saveUserAvatar(userId, saved)
+        _snackbarMessage.value = "Foto profil dari galeri berhasil dipasang!"
+      } else {
+        _snackbarMessage.value = "Gagal membaca gambar yang dipilih."
+      }
+    }
+  }
+
   fun setGradeAndSemester(grade: Int, semester: SemesterType) {
     _selectedGrade.value = grade.coerceIn(1, 6)
     _selectedSemester.value = semester
     viewModelScope.launch { sessionManager.updateGradeAndSemester(grade, semester) }
+  }
+
+  fun setLearnScope(allGrades: Boolean, allSemesters: Boolean) {
+    _learnGradeAll.value = allGrades
+    _learnSemesterAll.value = allSemesters
   }
 
   fun setLearnFilter(subject: String, query: String) {
@@ -212,14 +289,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _studentQuery.value = query
   }
 
-  fun setAttendanceFilter(dateIso: String, query: String) {
-    _attendanceDateFilter.value = dateIso
-    _attendanceQuery.value = query
+  fun setStudyLogQuery(query: String) {
+    _studyLogQuery.value = query
   }
 
   fun setScheduleFilter(day: Int, query: String) {
     _scheduleDayFilter.value = day
     _scheduleQuery.value = query
+  }
+
+  fun setQuizScope(allGrades: Boolean, allSemesters: Boolean) {
+    _quizGradeAll.value = allGrades
+    _quizSemesterAll.value = allSemesters
   }
 
   fun setQuizFilter(subject: String, query: String) {
@@ -273,12 +354,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       _authState.value = _authState.value.copy(errorMessage = null, infoMessage = null)
       repository.getRecoveryQuestion(username, role)
-        .onSuccess { q ->
-          _authState.value = _authState.value.copy(recoveryQuestion = q)
-        }
-        .onFailure { err ->
-          _authState.value = _authState.value.copy(recoveryQuestion = null, errorMessage = err.message)
-        }
+        .onSuccess { q -> _authState.value = _authState.value.copy(recoveryQuestion = q) }
+        .onFailure { err -> _authState.value = _authState.value.copy(recoveryQuestion = null, errorMessage = err.message) }
     }
   }
 
@@ -293,9 +370,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           )
           onSuccess()
         }
-        .onFailure { err ->
-          _authState.value = _authState.value.copy(errorMessage = err.message)
-        }
+        .onFailure { err -> _authState.value = _authState.value.copy(errorMessage = err.message) }
     }
   }
 
@@ -305,13 +380,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun logout() {
     ttsPlayer.stop()
+    familySync.dispose()
     viewModelScope.launch {
       sessionManager.clearSession()
       _authState.value = AuthUiState(isLoading = false, currentUser = null)
     }
   }
 
-  // --- Learning & Audio ---
+  // --- Learning & Custom Summaries ---
   fun toggleSpeakMaterial(material: LearningMaterialEntity) {
     val active = ttsPlayer.activeMaterialId.value
     if (ttsPlayer.isSpeaking.value && active == material.id) {
@@ -332,28 +408,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun saveMaterial(material: LearningMaterialEntity) {
     viewModelScope.launch {
       repository.saveMaterial(material)
-      _snackbarMessage.value = "Materi '${material.title}' disimpan ke SQLite."
+      _snackbarMessage.value = "Ringkasan materi '${material.title}' tersimpan."
     }
   }
 
   fun deleteMaterial(material: LearningMaterialEntity) {
     viewModelScope.launch {
       repository.deleteMaterial(material)
-      _snackbarMessage.value = "Materi dihapus."
+      _snackbarMessage.value = "Ringkasan materi dihapus."
     }
   }
 
-  // --- Quiz & Exam ---
+  // --- Quiz & 25-Question Subject Packs ---
   suspend fun loadQuestionsForMaterial(materialId: Long): List<QuizQuestionEntity> =
     repository.getQuestionsForMaterial(materialId)
 
-  suspend fun loadQuestionsForExam(grade: Int, semester: SemesterType, subject: String): List<QuizQuestionEntity> =
-    repository.getQuestionsForExam(grade, semester, subject)
+  suspend fun loadAll25QuestionsForSubject(subject: String): List<QuizQuestionEntity> =
+    repository.getQuestionsBySubjectAll(subject)
+
+  suspend fun loadQuestionsForExam(grade: Int, semesterFilter: String, subject: String): List<QuizQuestionEntity> =
+    repository.getQuestionsForExam(grade, semesterFilter, subject)
 
   fun saveQuestion(question: QuizQuestionEntity) {
     viewModelScope.launch {
       repository.saveQuestion(question)
-      _snackbarMessage.value = "Soal ujian tersimpan."
+      _snackbarMessage.value = "Soal latihan tersimpan."
     }
   }
 
@@ -416,13 +495,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun printExamA4(context: Context, subject: String, includeKey: Boolean) {
     viewModelScope.launch {
-      val list = repository.getQuestionsForExam(_selectedGrade.value, _selectedSemester.value, subject)
+      val list = if (subject == "Semua") {
+        repository.getQuestionsForExam(0, "ALL", "Semua").take(25)
+      } else {
+        repository.getQuestionsBySubjectAll(subject)
+      }
       if (list.isEmpty()) {
-        _snackbarMessage.value = "Belum ada soal pada filter Kelas/Semester ini untuk dicetak."
+        _snackbarMessage.value = "Belum ada soal pada pilihan mata pelajaran ini untuk dicetak."
       } else {
         PdfPrintHelper.printExamPaperA4(
           context = context,
-          title = if (subject == "Semua") "Ujian Terpadu Kurikulum Merdeka" else "Ujian $subject",
+          title = if (subject == "Semua") "Latihan Gabungan 9 Mata Pelajaran" else "Latihan 25 Soal $subject",
           grade = _selectedGrade.value,
           semester = _selectedSemester.value,
           questions = list,
@@ -432,71 +515,154 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  // --- Student CRUD ---
+  // --- Child Profile CRUD (No student ID / NISN) ---
   fun saveStudent(
     id: Long = 0,
-    nisn: String,
     fullName: String,
     gradeLevel: Int,
-    className: String,
     gender: String,
     parentName: String,
     parentContact: String,
     notes: String,
+    dailyTargetMinutes: Int,
+    motivationNote: String,
     totalPoints: Int = 0,
     currentStreak: Int = 1,
   ) {
     viewModelScope.launch {
-      repository.saveStudent(id, nisn, fullName, gradeLevel, className, gender, parentName, parentContact, notes, totalPoints, currentStreak)
-      _snackbarMessage.value = "Data siswa '$fullName' disimpan (PII terenkripsi AES-256)."
+      repository.saveStudent(
+        id = id,
+        fullName = fullName,
+        gradeLevel = gradeLevel,
+        gender = gender,
+        parentName = parentName,
+        parentContact = parentContact,
+        notes = notes,
+        dailyTargetMinutes = dailyTargetMinutes,
+        motivationNote = motivationNote,
+        totalPoints = totalPoints,
+        currentStreak = currentStreak,
+      )
+      _snackbarMessage.value = "Profil belajar '$fullName' disimpan aman (AES-256)."
     }
   }
 
   fun deleteStudent(student: StudentDecrypted) {
     viewModelScope.launch {
       repository.deleteStudent(student)
-      _snackbarMessage.value = "Data siswa '${student.fullName}' dihapus."
+      _snackbarMessage.value = "Profil '${student.fullName}' dihapus."
     }
   }
 
-  // --- Attendance CRUD ---
-  fun saveAttendance(record: AttendanceEntity) {
+  fun updateMotivationLocal(studentId: Long, note: String) {
     viewModelScope.launch {
-      repository.saveAttendance(record)
-      _snackbarMessage.value = "Absensi ${record.studentName} (${record.status}) disimpan."
+      repository.updateMotivationNote(studentId, note)
+      _snackbarMessage.value = "Kalimat penyemangat diperbarui!"
     }
   }
 
-  fun markBatchPresentToday(grade: Int) {
-    val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-    val recorder = _authState.value.currentUser?.displayName ?: "Guru"
+  // --- Study Log & Home Schedule CRUD ---
+  fun saveStudyLog(record: StudyLogEntity) {
     viewModelScope.launch {
-      repository.markGradeAttendanceBatch(grade, _selectedSemester.value, today, recorder)
-      _snackbarMessage.value = "Absensi Hadir massal tanggal $today tersimpan."
+      repository.saveStudyLog(record)
+      _snackbarMessage.value = "Catatan belajar ${record.subject} disimpan."
     }
   }
 
-  fun deleteAttendance(record: AttendanceEntity) {
+  fun deleteStudyLog(record: StudyLogEntity) {
     viewModelScope.launch {
-      repository.deleteAttendance(record)
-      _snackbarMessage.value = "Catatan absensi dihapus."
+      repository.deleteStudyLog(record)
+      _snackbarMessage.value = "Catatan belajar dihapus."
     }
   }
 
-  // --- Schedule CRUD ---
   fun saveSchedule(item: ScheduleEntity) {
     viewModelScope.launch {
       repository.saveSchedule(item)
-      _snackbarMessage.value = "Jadwal ${item.subject} tersimpan."
+      _snackbarMessage.value = "Jadwal les ${item.subject} tersimpan."
     }
   }
 
   fun deleteSchedule(item: ScheduleEntity) {
     viewModelScope.launch {
       repository.deleteSchedule(item)
-      _snackbarMessage.value = "Jadwal dihapus."
+      _snackbarMessage.value = "Jadwal les dihapus."
     }
   }
+
+  // --- Real-Time Separate Phone Monitoring (HP Anak <-> HP Orang Tua) ---
+  fun startChildBroadcast(code: String) {
+    familySync.startChildBroadcast(code)
+  }
+
+  fun stopChildBroadcast() {
+    familySync.stopChildBroadcast()
+  }
+
+  fun startParentWatch(targetIp: String, code: String) {
+    _importedSnapshot.value = null
+    familySync.startParentLiveMonitor(targetIp, code)
+  }
+
+  fun stopParentWatch() {
+    familySync.stopParentLiveMonitor()
+  }
+
+  fun sendMotivationToChildDevice(targetIp: String, code: String, note: String) {
+    if (note.isBlank()) return
+    viewModelScope.launch {
+      val studentId = _authState.value.currentUser?.linkedStudentId ?: 1L
+      repository.updateMotivationNote(studentId, note)
+      if (targetIp.isNotBlank()) {
+        val result = withContext(Dispatchers.IO) {
+          familySync.sendMotivationToChild(targetIp, code, note)
+        }
+        result.onSuccess {
+          _snackbarMessage.value = "Kalimat semangat terkirim langsung ke HP Anak!"
+        }.onFailure {
+          _snackbarMessage.value = "Tersimpan lokal. HP Anak belum terhubung langsung (${it.message})."
+        }
+      } else {
+        _snackbarMessage.value = "Kalimat semangat tersimpan di profil anak!"
+      }
+    }
+  }
+
+  fun exportFamilySnapshotJson(context: Context) {
+    viewModelScope.launch {
+      val studentId = _authState.value.currentUser?.linkedStudentId ?: 1L
+      val snap = repository.buildLiveSnapshot(studentId)
+      val jsonText = familySync.snapshotToJsonString(snap)
+      exportAndShareFile(context, "Pantau_Belajar_KikiNando.json", "application/json") { file ->
+        file.writeText(jsonText, Charsets.UTF_8)
+      }
+    }
+  }
+
+  fun importFamilySnapshotFromUri(uri: Uri) {
+    viewModelScope.launch {
+      try {
+        val raw = withContext(Dispatchers.IO) {
+          getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+        }
+        familySync.parseSnapshotJsonString(raw)
+          .onSuccess { snap ->
+            familySync.stopParentLiveMonitor()
+            // Reflect imported snapshot directly into FamilySyncManager via JSON
+            _importedSnapshot.value = snap
+            _snackbarMessage.value = "Laporan real-time milik ${snap.childName} berhasil dimuat di HP Orang Tua!"
+          }
+          .onFailure {
+            _snackbarMessage.value = "File JSON tidak valid untuk pemantauan belajar."
+          }
+      } catch (e: Exception) {
+        _snackbarMessage.value = "Gagal membaca file snapshot: ${e.message}"
+      }
+    }
+  }
+
+  private val _importedSnapshot = MutableStateFlow<FamilyLiveSnapshot?>(null)
+  val importedSnapshot: StateFlow<FamilyLiveSnapshot?> = _importedSnapshot.asStateFlow()
 
   // --- Notifications & Sync ---
   fun markNotifRead(id: Long) {
@@ -510,18 +676,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun syncNow() {
     viewModelScope.launch {
       repository.performSyncNow(isOnline.value)
-        .onSuccess {
-          _snackbarMessage.value = "Sinkronisasi selesai! Semua data terenkripsi telah diperbarui."
-        }
-        .onFailure { err ->
-          _snackbarMessage.value = err.message
-        }
+        .onSuccess { _snackbarMessage.value = "Sinkronisasi selesai! Semua data terenkripsi telah diperbarui." }
+        .onFailure { err -> _snackbarMessage.value = err.message }
     }
   }
 
   // --- Export PDF & Excel (.xlsx) ---
   fun exportExcelTemplateAndShare(context: Context) {
-    exportAndShareFile(context, "Template_Soal_Ujian_KikiNando.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
+    exportAndShareFile(context, "Template_Soal_KikiNando.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
       FileOutputStream(file).use { out ->
         ExcelHelper.writeXlsx(
           outputStream = out,
@@ -539,14 +701,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun exportStudentsExcel(context: Context) {
     viewModelScope.launch {
       val list = repository.getAllStudentsDecrypted()
-      exportAndShareFile(context, "Data_Siswa_KikiNando.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
+      exportAndShareFile(context, "Profil_Belajar_Anak_KikiNando.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
         FileOutputStream(file).use { out ->
           ExcelHelper.writeXlsx(
             outputStream = out,
-            sheetName = "DataSiswa",
-            headers = listOf("NISN", "Nama Lengkap", "Kelas", "Ruang", "Gender", "Orang Tua", "Kontak", "Poin", "Catatan"),
+            sheetName = "ProfilAnak",
+            headers = listOf("Nama Anak", "Kelas", "Orang Tua", "Kontak", "Target Menit/Hari", "Poin", "Streak", "Motivasi", "Catatan"),
             rows = list.map {
-              listOf(it.nisn, it.fullName, "Kelas ${it.gradeLevel}", it.className, it.gender, it.parentName, it.parentContact, it.totalPoints.toString(), it.notes)
+              listOf(it.fullName, "Kelas ${it.gradeLevel}", it.parentName, it.parentContact, "${it.dailyTargetMinutes} mnt", it.totalPoints.toString(), "${it.currentStreak} hari", it.motivationNote, it.notes)
             },
           )
         }
@@ -557,15 +719,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun exportStudentsPdf(context: Context) {
     viewModelScope.launch {
       val list = repository.getAllStudentsDecrypted()
-      exportAndShareFile(context, "Data_Siswa_KikiNando.pdf", "application/pdf") { file ->
+      exportAndShareFile(context, "Profil_Belajar_Anak_KikiNando.pdf", "application/pdf") { file ->
         FileOutputStream(file).use { out ->
           PdfPrintHelper.exportReportPdf(
             outputStream = out,
-            reportTitle = "Daftar Data Siswa SD (Kelas 1–6)",
+            reportTitle = "Profil Belajar di Rumah (Anak & Orang Tua)",
             subtitle = "Dicetak dari Belajar bersama Kiki dan Nando • Enkripsi Privasi AES-256",
             sections = listOf(
-              "Rekap Siswa Terdaftar (${list.size} Siswa)" to list.mapIndexed { idx, s ->
-                "${idx + 1}. ${s.fullName} | NISN: ${s.nisn} | Kelas ${s.gradeLevel} (${s.className}) | Wali: ${s.parentName} | Poin: ${s.totalPoints}"
+              "Daftar Anak Belajar (${list.size} Profil)" to list.mapIndexed { idx, s ->
+                "${idx + 1}. ${s.fullName} | Kelas ${s.gradeLevel} SD | Orang Tua: ${s.parentName} | Target: ${s.dailyTargetMinutes} mnt/hari | Poin: ${s.totalPoints}"
               }
             ),
           )
@@ -577,17 +739,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun exportReportExcel(context: Context) {
     viewModelScope.launch {
       val results = repository.getAllResultsOnce()
-      val attendance = repository.getAllAttendanceOnce()
-      exportAndShareFile(context, "Raport_Analitik_KikiNando.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
+      val logs = repository.getAllStudyLogsOnce()
+      exportAndShareFile(context, "Raport_Virtual_KikiNando.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
         FileOutputStream(file).use { out ->
           ExcelHelper.writeXlsx(
             outputStream = out,
-            sheetName = "RaportDigital",
-            headers = listOf("Nama Siswa", "Kelas", "Semester", "Mata Pelajaran", "Mode", "Nilai", "Benar/Total", "Pindah Tab", "Poin"),
+            sheetName = "RaportVirtual",
+            headers = listOf("Nama Anak", "Kelas", "Semester", "Mata Pelajaran", "Mode", "Nilai", "Benar/Total", "Pindah Tab", "Poin"),
             rows = results.map {
               listOf(it.studentName, "Kelas ${it.gradeLevel}", it.semester, it.subject, it.modeLabel, it.score.toString(), "${it.correctCount}/${it.totalQuestions}", it.tabSwitchCount.toString(), it.earnedPoints.toString())
-            } + listOf(listOf("---", "REKAP", "ABSENSI", "---", "", "", "", "", "")) + attendance.map {
-              listOf(it.studentName, "Kelas ${it.gradeLevel}", it.semester, "Absensi ${it.dateIso}", it.status, "-", "-", "-", it.note)
+            } + listOf(listOf("---", "CATATAN", "LES RUMAH", "---", "", "", "", "", "")) + logs.map {
+              listOf(it.studentName, "Kelas ${it.gradeLevel}", it.semester, it.subject, it.status, "${it.durationMinutes} mnt", it.dateIso, "-", it.note)
             },
           )
         }
@@ -598,20 +760,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun exportReportPdf(context: Context) {
     viewModelScope.launch {
       val results = repository.getAllResultsOnce()
-      val attendance = repository.getAllAttendanceOnce()
+      val logs = repository.getAllStudyLogsOnce()
       val avg = if (results.isEmpty()) 0 else results.map { it.score }.average().toInt()
-      exportAndShareFile(context, "Raport_Digital_KikiNando.pdf", "application/pdf") { file ->
+      val child = repository.getAllStudentsDecrypted().firstOrNull()
+      val motivation = child?.motivationNote ?: SubjectCatalog.MOTIVATION_QUOTES.first()
+      exportAndShareFile(context, "Raport_Virtual_KikiNando.pdf", "application/pdf") { file ->
         FileOutputStream(file).use { out ->
           PdfPrintHelper.exportReportPdf(
             outputStream = out,
-            reportTitle = "Raport Digital & Analitik Hasil Belajar",
-            subtitle = "Kurikulum Merdeka Dinas Pendidikan Jawa Timur • Rata-rata Nilai: $avg",
+            reportTitle = "Raport Virtual & Progres Belajar di Rumah",
+            subtitle = "Kurikulum Merdeka Jawa Timur • Rata-rata Nilai: $avg",
             sections = listOf(
-              "1. Riwayat Nilai Kuis & Ujian (${results.size} Catatan)" to results.map {
-                "• ${it.studentName} (Kls ${it.gradeLevel} • ${it.semester}) — ${it.subject} [${it.modeLabel}]: Nilai ${it.score} (${it.correctCount}/${it.totalQuestions}), Pindah Tab: ${it.tabSwitchCount}x"
+              "Kalimat Motivasi & Penyemangat" to listOf(
+                motivation,
+                SubjectCatalog.encouragementForScore(avg, child?.fullName ?: "Ananda"),
+              ),
+              "1. Nilai 9 Mata Pelajaran" to SubjectCatalog.ALL_SUBJECTS.map { subj ->
+                val list = results.filter { it.subject == subj }
+                if (list.isEmpty()) "• $subj: Belum ada skor latihan"
+                else "• $subj: Rata-rata ${list.map { it.score }.average().toInt()} (${list.size}x latihan)"
               },
-              "2. Ringkasan Absensi (${attendance.size} Catatan)" to attendance.take(25).map {
-                "• ${it.dateIso} | ${it.studentName} (Kls ${it.gradeLevel} • ${it.semester}): ${it.status} — ${it.note}"
+              "2. Riwayat Kuis & Latihan 25 Soal (${results.size} Catatan)" to results.take(30).map {
+                "• ${it.studentName} (Kls ${it.gradeLevel} • ${it.semester}) — ${it.subject} [${it.modeLabel}]: Nilai ${it.score} (${it.correctCount}/${it.totalQuestions})"
+              },
+              "3. Log Les Privat di Rumah (${logs.size} Catatan)" to logs.take(20).map {
+                "• ${it.dateIso} | ${it.subject} (${it.durationMinutes} mnt): ${it.status} — ${it.note}"
               },
             ),
           )
@@ -656,7 +829,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     super.onCleared()
     ttsPlayer.shutdown()
     connectivity.dispose()
+    familySync.dispose()
   }
 
   private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+  private data class MaterialFilter(val grade: Int, val semester: String, val subject: String, val query: String)
 }

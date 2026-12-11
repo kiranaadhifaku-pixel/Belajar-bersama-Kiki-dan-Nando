@@ -52,19 +52,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import com.example.data.local.StudentDecrypted
+import com.example.data.local.UserRole
 import com.example.ui.components.PointsBadgePill
+import com.example.ui.components.ProfileAvatarImage
 import com.example.ui.components.SearchInputBar
 
 @Composable
 fun StudentsScreen(
+  userRole: UserRole,
+  activeAvatarKey: String?,
   gradeFilter: Int,
   searchQuery: String,
   students: List<StudentDecrypted>,
   onFilterChange: (Int, String) -> Unit,
-  onSaveStudent: (Long, String, String, Int, String, String, String, String, String, Int, Int) -> Unit,
+  onOpenAvatarPicker: () -> Unit,
+  onSaveStudent: (Long, String, Int, String, String, String, String, Int, String, Int, Int) -> Unit,
   onDeleteStudent: (StudentDecrypted) -> Unit,
   onExportPdf: () -> Unit,
   onExportExcel: () -> Unit,
@@ -82,7 +87,7 @@ fun StudentsScreen(
         containerColor = MaterialTheme.colorScheme.primary,
         modifier = Modifier.testTag("add_student_fab"),
       ) {
-        Icon(Icons.Filled.Add, contentDescription = "Tambah Siswa")
+        Icon(Icons.Filled.Add, contentDescription = "Tambah Profil Anak")
       }
     },
   ) { innerPadding ->
@@ -94,14 +99,58 @@ fun StudentsScreen(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
-        Text("Manajemen Data Siswa", style = MaterialTheme.typography.headlineSmall)
+        Text("Profil Anak & Target Belajar", style = MaterialTheme.typography.headlineSmall)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
           Text(
-            "Data NISN & wali terenkripsi AES-256-GCM di SQLite lokal.",
+            "Tanpa nomor siswa • Data nama orang tua & kontak terenkripsi AES-256-GCM.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        }
+      }
+
+      item {
+        Card(
+          shape = RoundedCornerShape(20.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onOpenAvatarPicker)
+            .testTag("profile_avatar_banner_card"),
+        ) {
+          Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            ProfileAvatarImage(
+              avatarKey = activeAvatarKey,
+              role = userRole,
+              size = 56.dp,
+              contentDescription = "Foto Profil Aktif",
+              showEditBadge = true,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                "Foto Profil Akun (${userRole.label})",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+              Text(
+                "Pilih kartun anak SD Indonesia, orang tua, atau foto dari galeri HP.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
+              )
+            }
+            Button(
+              onClick = onOpenAvatarPicker,
+              modifier = Modifier.testTag("change_profile_photo_btn"),
+            ) {
+              Text("Pilih Foto")
+            }
+          }
         }
       }
 
@@ -130,7 +179,7 @@ fun StudentsScreen(
         SearchInputBar(
           query = searchQuery,
           onQueryChange = { onFilterChange(gradeFilter, it) },
-          placeholder = "Cari nama siswa atau kelas (mis. 4A)...",
+          placeholder = "Cari nama anak atau pesan penyemangat...",
           testTag = "students_search_input",
         )
       }
@@ -165,7 +214,7 @@ fun StudentsScreen(
             modifier = Modifier.fillMaxWidth(),
           ) {
             Text(
-              "Tidak ada data siswa yang cocok dengan pencarian.",
+              "Belum ada profil anak yang cocok dengan pencarian.",
               modifier = Modifier.padding(20.dp),
               style = MaterialTheme.typography.bodyMedium,
             )
@@ -194,33 +243,39 @@ fun StudentsScreen(
                 modifier = Modifier.size(46.dp),
               ) {
                 Box(contentAlignment = Alignment.Center) {
-                  Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                  Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
               }
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(s.fullName, style = MaterialTheme.typography.titleMedium)
                 Text(
-                  "Kelas ${s.gradeLevel} (${s.className}) • NISN: ${s.nisn}",
+                  "Kelas ${s.gradeLevel} SD • Target ${s.dailyTargetMinutes} mnt/hari",
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                  "Wali: ${s.parentName}",
+                  "Orang Tua: ${s.parentName}",
                   style = MaterialTheme.typography.labelMedium,
                   color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                  "\"${s.motivationNote}\"",
+                  style = MaterialTheme.typography.bodyMedium,
+                  fontStyle = FontStyle.Italic,
+                  color = MaterialTheme.colorScheme.secondary,
                 )
               }
               Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PointsBadgePill(points = s.totalPoints)
                 Row {
                   IconButton(onClick = { viewingStudent = s }, modifier = Modifier.testTag("view_student_${s.id}")) {
-                    Icon(Icons.Filled.Visibility, contentDescription = "Lihat Siswa")
+                    Icon(Icons.Filled.Visibility, contentDescription = "Lihat Profil")
                   }
                   IconButton(onClick = { editingStudent = s }, modifier = Modifier.testTag("edit_student_${s.id}")) {
-                    Icon(Icons.Filled.Edit, contentDescription = "Ubah Siswa")
+                    Icon(Icons.Filled.Edit, contentDescription = "Ubah Profil")
                   }
                   IconButton(onClick = { onDeleteStudent(s) }, modifier = Modifier.testTag("delete_student_${s.id}")) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Hapus Siswa", tint = MaterialTheme.colorScheme.error)
+                    Icon(Icons.Filled.Delete, contentDescription = "Hapus Profil", tint = MaterialTheme.colorScheme.error)
                   }
                 }
               }
@@ -237,17 +292,23 @@ fun StudentsScreen(
       title = { Text(s.fullName, style = MaterialTheme.typography.titleLarge) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("NISN: ${s.nisn}", fontWeight = FontWeight.Bold)
-          Text("Kelas / Ruang: Kelas ${s.gradeLevel} (${s.className})")
+          Text("Jenjang: Kelas ${s.gradeLevel} SD")
+          Text("Target Les Privat: ${s.dailyTargetMinutes} menit / hari")
           Text("Jenis Kelamin: ${if (s.gender == "L") "Laki-laki" else "Perempuan"}")
-          Text("Orang Tua / Wali: ${s.parentName}")
-          Text("Kontak Wali: ${s.parentContact}")
+          Text("Orang Tua Pendamping: ${s.parentName}")
+          Text("Kontak Orang Tua: ${s.parentContact}")
           Text("Poin Bintang: ${s.totalPoints} • Streak: ${s.currentStreak} hari")
-          Text("Catatan Guru: ${s.notes.ifBlank { "-" }}")
-          Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(10.dp)) {
+          Text("Pesan Penyemangat: \"${s.motivationNote}\"")
+          Text("Catatan Belajar: ${s.notes.ifBlank { "-" }}")
+          Surface(
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            shape = RoundedCornerShape(10.dp),
+          ) {
             Text(
               "Status Privasi: Terenkripsi AES-256-GCM di SQLite",
               style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
               modifier = Modifier.padding(8.dp),
             )
           }
@@ -260,17 +321,17 @@ fun StudentsScreen(
   if (showAddDialog || editingStudent != null) {
     StudentEditorDialog(
       initial = editingStudent,
-      onSave = { id, nisn, name, grade, cls, gender, parent, contact, notes ->
+      onSave = { id, name, grade, gender, parent, contact, notes, targetMin, motivation ->
         onSaveStudent(
           id,
-          nisn,
           name,
           grade,
-          cls,
           gender,
           parent,
           contact,
           notes,
+          targetMin,
+          motivation,
           editingStudent?.totalPoints ?: 100,
           editingStudent?.currentStreak ?: 1,
         )
@@ -288,21 +349,21 @@ fun StudentsScreen(
 @Composable
 private fun StudentEditorDialog(
   initial: StudentDecrypted?,
-  onSave: (Long, String, String, Int, String, String, String, String, String) -> Unit,
+  onSave: (Long, String, Int, String, String, String, String, Int, String) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var nisn by remember { mutableStateOf(initial?.nisn ?: "") }
   var fullName by remember { mutableStateOf(initial?.fullName ?: "") }
   var grade by remember { mutableIntStateOf(initial?.gradeLevel ?: 4) }
-  var className by remember { mutableStateOf(initial?.className ?: "4A") }
   var gender by remember { mutableStateOf(initial?.gender ?: "L") }
   var parentName by remember { mutableStateOf(initial?.parentName ?: "") }
   var parentContact by remember { mutableStateOf(initial?.parentContact ?: "") }
+  var targetMin by remember { mutableIntStateOf(initial?.dailyTargetMinutes ?: 30) }
+  var motivation by remember { mutableStateOf(initial?.motivationNote ?: "Semangat terus belajar di rumah bersama Kiki & Nando!") }
   var notes by remember { mutableStateOf(initial?.notes ?: "") }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(if (initial == null) "Tambah Siswa Baru" else "Ubah Data Siswa") },
+    title = { Text(if (initial == null) "Tambah Profil Anak" else "Ubah Profil Anak") },
     text = {
       Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -311,42 +372,55 @@ private fun StudentEditorDialog(
         OutlinedTextField(
           value = fullName,
           onValueChange = { fullName = it },
-          label = { Text("Nama Lengkap Siswa") },
+          label = { Text("Nama Panggilan / Lengkap Anak") },
           singleLine = true,
           modifier = Modifier.testTag("student_name_input"),
         )
-        OutlinedTextField(
-          value = nisn,
-          onValueChange = { nisn = it },
-          label = { Text("NISN (Terenkripsi)") },
-          singleLine = true,
-          modifier = Modifier.testTag("student_nisn_input"),
-        )
-        Text("Kelas (1–6):", style = MaterialTheme.typography.labelLarge)
+        Text("Kelas (1–6 SD):", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           (1..6).forEach { g ->
             FilterChip(
               selected = grade == g,
-              onClick = { grade = g; className = "${g}A" },
+              onClick = { grade = g },
               label = { Text("$g") },
             )
           }
         }
-        OutlinedTextField(value = className, onValueChange = { className = it }, label = { Text("Ruang Kelas (mis. 4A)") }, singleLine = true)
+        Text("Target Belajar Harian:", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          listOf(20, 30, 45, 60).forEach { mins ->
+            FilterChip(
+              selected = targetMin == mins,
+              onClick = { targetMin = mins },
+              label = { Text("$mins mnt") },
+            )
+          }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           FilterChip(selected = gender == "L", onClick = { gender = "L" }, label = { Text("Laki-laki") })
           FilterChip(selected = gender == "P", onClick = { gender = "P" }, label = { Text("Perempuan") })
         }
-        OutlinedTextField(value = parentName, onValueChange = { parentName = it }, label = { Text("Nama Orang Tua / Wali") }, singleLine = true)
+        OutlinedTextField(value = parentName, onValueChange = { parentName = it }, label = { Text("Nama Orang Tua Pendamping") }, singleLine = true)
         OutlinedTextField(value = parentContact, onValueChange = { parentContact = it }, label = { Text("No. HP Orang Tua") }, singleLine = true)
-        OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Catatan Perkembangan") }, minLines = 2)
+        OutlinedTextField(value = motivation, onValueChange = { motivation = it }, label = { Text("Kalimat Penyemangat Orang Tua") }, minLines = 2)
+        OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Fokus Materi Les di Rumah") }, minLines = 2)
       }
     },
     confirmButton = {
       Button(
         onClick = {
           if (fullName.isNotBlank()) {
-            onSave(initial?.id ?: 0L, nisn.ifBlank { "014000000" }, fullName, grade, className, gender, parentName.ifBlank { "Wali Murid" }, parentContact, notes)
+            onSave(
+              initial?.id ?: 0L,
+              fullName,
+              grade,
+              gender,
+              parentName.ifBlank { "Orang Tua" },
+              parentContact,
+              notes,
+              targetMin,
+              motivation.ifBlank { "Semangat terus belajar bersama Kiki & Nando!" },
+            )
           }
         },
         modifier = Modifier.testTag("student_save_button"),

@@ -211,8 +211,8 @@ object PdfPrintHelper {
     canvas.drawLine(MARGIN, y, A4_WIDTH - MARGIN, y, borderPaint)
     y += 12f
     canvas.drawRect(MARGIN, y, A4_WIDTH - MARGIN, y + 42f, borderPaint)
-    canvas.drawText("Nama Siswa : _______________________________    NISN : ___________________", MARGIN + 10f, y + 16f, optPaint)
-    canvas.drawText("Kelas / No : ___________                         Nilai : _______", MARGIN + 10f, y + 33f, optPaint)
+    canvas.drawText("Nama Anak : _______________________________   Kelas : _____ SD", MARGIN + 10f, y + 16f, optPaint)
+    canvas.drawText("Tanggal   : _______________________________   Nilai : _______", MARGIN + 10f, y + 33f, optPaint)
     y += 58f
 
     fun nextPage() {

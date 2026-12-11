@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -58,7 +57,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -77,14 +75,14 @@ fun LoginScreen(
   onResetPassword: (String, UserRole, String, String, () -> Unit) -> Unit,
   onClearMessages: () -> Unit,
 ) {
-  var selectedRole by remember { mutableStateOf(UserRole.SISWA) }
+  var selectedRole by remember { mutableStateOf(UserRole.ANAK) }
   var isRegisterMode by remember { mutableStateOf(false) }
   var showRecoveryDialog by remember { mutableStateOf(false) }
 
   var username by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
   var displayName by remember { mutableStateOf("") }
-  var recoveryQuestion by remember { mutableStateOf("Apa warna favorit kamu?") }
+  var recoveryQuestion by remember { mutableStateOf("Apa nama maskot di aplikasi ini?") }
   var recoveryAnswer by remember { mutableStateOf("") }
   var selectedGrade by remember { mutableIntStateOf(4) }
   var showPassword by remember { mutableStateOf(false) }
@@ -241,12 +239,12 @@ private fun LoginHeroPanel(modifier: Modifier = Modifier) {
       modifier = Modifier.fillMaxWidth(),
     ) {
       Image(
-        painter = painterResource(id = R.drawable.img_kiki_nando_hero_1796987744037),
-        contentDescription = "Ilustrasi Kiki dan Nando Belajar Bersama",
+        painter = painterResource(id = R.drawable.img_sd_indonesia_hero_1797030531168),
+        contentDescription = "Ilustrasi Kartun Anak SD di Sekolah Dasar Indonesia",
         contentScale = ContentScale.Crop,
         modifier = Modifier
           .fillMaxWidth()
-          .height(185.dp),
+          .height(195.dp),
       )
     }
 
@@ -255,12 +253,13 @@ private fun LoginHeroPanel(modifier: Modifier = Modifier) {
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Image(
-        painter = painterResource(id = R.drawable.img_avatar_kiki_1796987744916),
-        contentDescription = "Avatar Kiki",
+        painter = painterResource(id = R.drawable.img_avatar_siswa_putri_1797030530371),
+        contentDescription = "Kartun Siswi SD Indonesia",
+        contentScale = ContentScale.Crop,
         modifier = Modifier
           .size(48.dp)
           .clip(CircleShape)
-          .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+          .border(2.dp, MaterialTheme.colorScheme.secondary, CircleShape),
       )
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -270,19 +269,20 @@ private fun LoginHeroPanel(modifier: Modifier = Modifier) {
           textAlign = TextAlign.Center,
         )
         Text(
-          text = "SD Kelas 1–6 • Kurikulum Merdeka Jawa Timur",
+          text = "Les Privat di Rumah • Anak & Orang Tua • SD Kelas 1–6",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
         )
       }
       Image(
-        painter = painterResource(id = R.drawable.img_avatar_nando_1796987745182),
-        contentDescription = "Avatar Nando",
+        painter = painterResource(id = R.drawable.img_avatar_siswa_putra_1797030532390),
+        contentDescription = "Kartun Siswa SD Indonesia",
+        contentScale = ContentScale.Crop,
         modifier = Modifier
           .size(48.dp)
           .clip(CircleShape)
-          .border(2.dp, MaterialTheme.colorScheme.secondary, CircleShape),
+          .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
       )
     }
   }
@@ -325,26 +325,25 @@ private fun LoginFormCard(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = if (isRegisterMode) "Buat Akun Baru" else "Masuk ke Ruang Belajar",
+        text = if (isRegisterMode) "Buat Akun Keluarga Baru" else "Masuk ke Les Privat Rumah",
         style = MaterialTheme.typography.titleLarge,
         color = MaterialTheme.colorScheme.onSurface,
       )
 
       Text(
-        text = "Pilih Peran Pengguna:",
+        text = "Pilih Peran di Rumah (Anak atau Orang Tua):",
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
 
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         UserRole.entries.forEach { role ->
           val active = role == selectedRole
           val icon = when (role) {
-            UserRole.SISWA -> Icons.Filled.ChildCare
-            UserRole.GURU -> Icons.Filled.School
+            UserRole.ANAK -> Icons.Filled.ChildCare
             UserRole.ORANG_TUA -> Icons.Filled.FamilyRestroom
           }
           Surface(
@@ -362,19 +361,19 @@ private fun LoginFormCard(
               .testTag("role_selector_${role.name.lowercase()}"),
           ) {
             Column(
-              modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+              modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
               Icon(
                 imageVector = icon,
                 contentDescription = role.label,
-                tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
               )
               Text(
                 text = role.label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }
@@ -386,7 +385,7 @@ private fun LoginFormCard(
           OutlinedTextField(
             value = displayName,
             onValueChange = onDisplayNameChange,
-            label = { Text("Nama Lengkap") },
+            label = { Text(if (selectedRole == UserRole.ANAK) "Nama Lengkap Anak" else "Nama Orang Tua") },
             leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
@@ -394,19 +393,17 @@ private fun LoginFormCard(
               .fillMaxWidth()
               .testTag("register_fullname_input"),
           )
-          if (selectedRole != UserRole.GURU) {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text("Kelas:", style = MaterialTheme.typography.labelLarge)
-              (1..6).forEach { g ->
-                FilterChip(
-                  selected = selectedGrade == g,
-                  onClick = { onGradeChange(g) },
-                  label = { Text("$g") },
-                )
-              }
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Kelas SD:", style = MaterialTheme.typography.labelLarge)
+            (1..6).forEach { g ->
+              FilterChip(
+                selected = selectedGrade == g,
+                onClick = { onGradeChange(g) },
+                label = { Text("$g") },
+              )
             }
           }
         }
@@ -473,7 +470,7 @@ private fun LoginFormCard(
           Text(
             text = err,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.error,
+            color = MaterialTheme.colorScheme.onErrorContainer,
             modifier = Modifier.padding(10.dp),
           )
         }
@@ -526,26 +523,22 @@ private fun LoginFormCard(
       if (!isRegisterMode) {
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = "Isi Cepat Akun Contoh (Offline SQLite):",
+          text = "Isi Cepat Akun Keluarga (Offline SQLite):",
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           OutlinedButton(
-            onClick = { onFillDemo(UserRole.SISWA, "siswa1", "kiki123") },
-            modifier = Modifier.weight(1f).testTag("demo_siswa_btn"),
-          ) { Text("Siswa", style = MaterialTheme.typography.labelMedium) }
-          OutlinedButton(
-            onClick = { onFillDemo(UserRole.GURU, "guru1", "guru123") },
-            modifier = Modifier.weight(1f).testTag("demo_guru_btn"),
-          ) { Text("Guru", style = MaterialTheme.typography.labelMedium) }
+            onClick = { onFillDemo(UserRole.ANAK, "anak1", "kiki123") },
+            modifier = Modifier.weight(1f).testTag("demo_anak_btn"),
+          ) { Text("HP Anak (Murid)", style = MaterialTheme.typography.labelLarge) }
           OutlinedButton(
             onClick = { onFillDemo(UserRole.ORANG_TUA, "ortu1", "ortu123") },
             modifier = Modifier.weight(1f).testTag("demo_ortu_btn"),
-          ) { Text("Ortu", style = MaterialTheme.typography.labelMedium) }
+          ) { Text("HP Orang Tua", style = MaterialTheme.typography.labelLarge) }
         }
       }
     }

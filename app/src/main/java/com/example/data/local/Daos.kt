@@ -34,7 +34,7 @@ interface StudentDao {
   @Query(
     "SELECT * FROM students " +
       "WHERE (:grade = 0 OR gradeLevel = :grade) " +
-      "AND (fullName LIKE '%' || :query || '%' OR className LIKE '%' || :query || '%') " +
+      "AND (fullName LIKE '%' || :query || '%' OR motivationNote LIKE '%' || :query || '%') " +
       "ORDER BY gradeLevel ASC, fullName ASC"
   )
   fun observeStudents(grade: Int, query: String): Flow<List<StudentEntity>>
@@ -68,10 +68,11 @@ interface StudentDao {
 interface MaterialDao {
   @Query(
     "SELECT * FROM learning_materials " +
-      "WHERE gradeLevel = :grade AND semester = :semester " +
+      "WHERE (:grade = 0 OR gradeLevel = :grade) " +
+      "AND (:semester = 'ALL' OR semester = :semester) " +
       "AND (:subject = 'Semua' OR subject = :subject) " +
       "AND (title LIKE '%' || :query || '%' OR summaryText LIKE '%' || :query || '%' OR subject LIKE '%' || :query || '%') " +
-      "ORDER BY chapterNumber ASC, id ASC"
+      "ORDER BY isCustomNote DESC, chapterNumber ASC, id ASC"
   )
   fun observeMaterials(
     grade: Int,
@@ -82,6 +83,9 @@ interface MaterialDao {
 
   @Query("SELECT * FROM learning_materials ORDER BY gradeLevel ASC, semester ASC, chapterNumber ASC")
   fun observeAllMaterials(): Flow<List<LearningMaterialEntity>>
+
+  @Query("SELECT * FROM learning_materials ORDER BY id ASC")
+  suspend fun getAllOnce(): List<LearningMaterialEntity>
 
   @Query("SELECT * FROM learning_materials WHERE id = :id LIMIT 1")
   suspend fun getById(id: Long): LearningMaterialEntity?
@@ -106,10 +110,11 @@ interface MaterialDao {
 interface QuizDao {
   @Query(
     "SELECT * FROM quiz_questions " +
-      "WHERE gradeLevel = :grade AND semester = :semester " +
+      "WHERE (:grade = 0 OR gradeLevel = :grade) " +
+      "AND (:semester = 'ALL' OR semester = :semester) " +
       "AND (:subject = 'Semua' OR subject = :subject) " +
       "AND (questionText LIKE '%' || :query || '%' OR subject LIKE '%' || :query || '%') " +
-      "ORDER BY id DESC"
+      "ORDER BY id ASC"
   )
   fun observeQuestions(
     grade: Int,
@@ -121,9 +126,13 @@ interface QuizDao {
   @Query("SELECT * FROM quiz_questions WHERE materialId = :materialId ORDER BY id ASC")
   suspend fun getByMaterial(materialId: Long): List<QuizQuestionEntity>
 
+  @Query("SELECT * FROM quiz_questions WHERE subject = :subject ORDER BY id ASC")
+  suspend fun getBySubjectAll(subject: String): List<QuizQuestionEntity>
+
   @Query(
     "SELECT * FROM quiz_questions " +
-      "WHERE gradeLevel = :grade AND semester = :semester " +
+      "WHERE (:grade = 0 OR gradeLevel = :grade) " +
+      "AND (:semester = 'ALL' OR semester = :semester) " +
       "AND (:subject = 'Semua' OR subject = :subject) " +
       "ORDER BY id ASC"
   )
@@ -173,41 +182,39 @@ interface ExamResultDao {
 }
 
 @Dao
-interface AttendanceDao {
+interface StudyLogDao {
   @Query(
-    "SELECT * FROM attendance_records " +
+    "SELECT * FROM study_logs " +
       "WHERE (:grade = 0 OR gradeLevel = :grade) " +
       "AND semester = :semester " +
-      "AND (:dateIso = '' OR dateIso = :dateIso) " +
-      "AND (studentName LIKE '%' || :query || '%' OR status LIKE '%' || :query || '%' OR note LIKE '%' || :query || '%') " +
-      "ORDER BY dateIso DESC, studentName ASC"
+      "AND (studentName LIKE '%' || :query || '%' OR subject LIKE '%' || :query || '%' OR status LIKE '%' || :query || '%' OR note LIKE '%' || :query || '%') " +
+      "ORDER BY dateIso DESC, updatedAt DESC"
   )
-  fun observeAttendance(
+  fun observeStudyLogs(
     grade: Int,
     semester: String,
-    dateIso: String,
     query: String,
-  ): Flow<List<AttendanceEntity>>
+  ): Flow<List<StudyLogEntity>>
 
-  @Query("SELECT * FROM attendance_records ORDER BY dateIso DESC")
-  suspend fun getAllOnce(): List<AttendanceEntity>
+  @Query("SELECT * FROM study_logs ORDER BY dateIso DESC")
+  suspend fun getAllOnce(): List<StudyLogEntity>
 
-  @Query("SELECT COUNT(*) FROM attendance_records")
+  @Query("SELECT COUNT(*) FROM study_logs")
   suspend fun count(): Int
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insert(record: AttendanceEntity): Long
+  suspend fun insert(record: StudyLogEntity): Long
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertAll(records: List<AttendanceEntity>)
+  suspend fun insertAll(records: List<StudyLogEntity>)
 
   @Update
-  suspend fun update(record: AttendanceEntity)
+  suspend fun update(record: StudyLogEntity)
 
   @Delete
-  suspend fun delete(record: AttendanceEntity)
+  suspend fun delete(record: StudyLogEntity)
 
-  @Query("UPDATE attendance_records SET isSynced = 1 WHERE isSynced = 0")
+  @Query("UPDATE study_logs SET isSynced = 1 WHERE isSynced = 0")
   suspend fun markAllSynced()
 }
 
@@ -217,7 +224,7 @@ interface ScheduleDao {
     "SELECT * FROM schedule_items " +
       "WHERE gradeLevel = :grade AND semester = :semester " +
       "AND (:dayOfWeek = 0 OR dayOfWeek = :dayOfWeek) " +
-      "AND (subject LIKE '%' || :query || '%' OR teacherName LIKE '%' || :query || '%') " +
+      "AND (subject LIKE '%' || :query || '%' OR tutorModeLabel LIKE '%' || :query || '%') " +
       "ORDER BY dayOfWeek ASC, startTime ASC"
   )
   fun observeSchedule(

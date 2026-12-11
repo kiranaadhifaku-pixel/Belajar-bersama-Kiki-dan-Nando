@@ -10,7 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -61,15 +61,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -78,17 +77,19 @@ import com.example.R
 import com.example.data.local.ExamResultEntity
 import com.example.data.local.QuizQuestionEntity
 import com.example.data.local.SemesterType
-import com.example.data.local.UserRole
+import com.example.data.local.SubjectCatalog
 import com.example.ui.components.GradeAndSemesterSelector
 import com.example.ui.components.SearchInputBar
 import com.example.ui.theme.AppBrandColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun QuizExamScreen(
-  userRole: UserRole,
   selectedGrade: Int,
   selectedSemester: SemesterType,
+  allGradesScope: Boolean,
+  allSemestersScope: Boolean,
   subjectFilter: String,
   searchQuery: String,
   questions: List<QuizQuestionEntity>,
@@ -96,7 +97,9 @@ fun QuizExamScreen(
   activeQuizTitle: String?,
   onConsumeLaunchedQuiz: () -> Unit,
   onGradeSemesterChange: (Int, SemesterType) -> Unit,
+  onScopeChange: (Boolean, Boolean) -> Unit,
   onFilterChange: (String, String) -> Unit,
+  onLoadAll25ForSubject: suspend (String) -> List<QuizQuestionEntity>,
   onSaveQuestion: (QuizQuestionEntity) -> Unit,
   onDeleteQuestion: (QuizQuestionEntity) -> Unit,
   onImportExcel: (Uri) -> Unit,
@@ -105,15 +108,14 @@ fun QuizExamScreen(
   onSubmitExam: (String, Long?, String, Int, Int, Int, (ExamResultEntity) -> Unit) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val context = LocalContext.current
-  var isManageTab by remember { mutableStateOf(userRole == UserRole.GURU) }
+  val scope = rememberCoroutineScope()
+  var isManageTab by remember { mutableStateOf(false) }
   var includePrintKey by remember { mutableStateOf(true) }
   var showEditor by remember { mutableStateOf(false) }
   var editingQuestion by remember { mutableStateOf<QuizQuestionEntity?>(null) }
 
-  // Active Quiz/Exam session state
   var sessionQuestions by remember { mutableStateOf<List<QuizQuestionEntity>?>(null) }
-  var sessionTitle by remember { mutableStateOf("Ujian Kurikulum Merdeka") }
+  var sessionTitle by remember { mutableStateOf("Latihan 25 Soal") }
   var isExamMode by remember { mutableStateOf(false) }
   var completedResult by remember { mutableStateOf<ExamResultEntity?>(null) }
   var completedQuestionReview by remember { mutableStateOf<List<Pair<QuizQuestionEntity, Int?>>>(emptyList()) }
@@ -121,7 +123,7 @@ fun QuizExamScreen(
   LaunchedEffect(activeQuizLaunchQuestions) {
     if (!activeQuizLaunchQuestions.isNullOrEmpty()) {
       sessionQuestions = activeQuizLaunchQuestions
-      sessionTitle = activeQuizTitle ?: "Kuis Akhir Materi"
+      sessionTitle = activeQuizTitle ?: "Latihan Materi"
       isExamMode = false
       completedResult = null
       onConsumeLaunchedQuiz()
@@ -132,9 +134,9 @@ fun QuizExamScreen(
     uri?.let { onImportExcel(it) }
   }
 
-  val subjects = listOf("Semua", "Bahasa Indonesia", "Matematika", "IPAS", "Pendidikan Pancasila", "Bahasa Jawa", "Seni & Budaya")
+  val subjects = remember { SubjectCatalog.ALL_SUBJECTS + "Semua" }
+  val activeSubject = if (subjectFilter == "Semua") SubjectCatalog.MATEMATIKA else subjectFilter
 
-  // If currently inside a quiz/exam session or viewing results
   if (sessionQuestions != null) {
     BackHandler { sessionQuestions = null }
     ActiveQuizRunner(
@@ -142,9 +144,9 @@ fun QuizExamScreen(
       questions = sessionQuestions!!,
       isExamMode = isExamMode,
       onFinish = { correct, total, switches, reviewList ->
-        val subj = if (subjectFilter == "Semua") sessionQuestions!!.firstOrNull()?.subject ?: "Terpadu" else subjectFilter
+        val subj = if (subjectFilter == "Semua") sessionQuestions!!.firstOrNull()?.subject ?: SubjectCatalog.MATEMATIKA else subjectFilter
         val matId = sessionQuestions!!.firstOrNull()?.materialId
-        val mode = if (isExamMode) "Ujian Terkunci" else "Kuis Materi"
+        val mode = if (isExamMode) "Simulasi Ujian Terkunci" else "Latihan 25 Soal"
         onSubmitExam(subj, matId, mode, correct, total, switches) { res ->
           sessionQuestions = null
           completedResult = res
@@ -172,9 +174,9 @@ fun QuizExamScreen(
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item {
-      Text("Kuis, Ujian & Bank Soal A4", style = MaterialTheme.typography.headlineSmall)
+      Text("Latihan 25 Soal & Persiapan Ujian", style = MaterialTheme.typography.headlineSmall)
       Text(
-        "Pengunci jawaban, deteksi pindah tab anti-kecurangan, impor Excel & cetak kertas A4.",
+        "Pilih 1 dari 9 mata pelajaran (masing-masing 25 soal), pengunci jawaban, anti-kecurangan, impor Excel & cetak A4.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -192,24 +194,16 @@ fun QuizExamScreen(
         FilterChip(
           selected = !isManageTab,
           onClick = { isManageTab = false },
-          label = { Text("Kerjakan Kuis / Ujian") },
+          label = { Text("Kerjakan 25 Soal / Ujian") },
           modifier = Modifier.weight(1f).testTag("tab_take_quiz"),
         )
         FilterChip(
           selected = isManageTab,
           onClick = { isManageTab = true },
-          label = { Text("Kelola Soal, Excel & A4") },
+          label = { Text("Kelola, Excel & Cetak A4") },
           modifier = Modifier.weight(1f).testTag("tab_manage_questions"),
         )
       }
-    }
-
-    item {
-      GradeAndSemesterSelector(
-        selectedGrade = selectedGrade,
-        selectedSemester = selectedSemester,
-        onSelect = onGradeSemesterChange,
-      )
     }
 
     item {
@@ -224,40 +218,70 @@ fun QuizExamScreen(
             selected = subjectFilter == subj,
             onClick = { onFilterChange(subj, searchQuery) },
             label = { Text(subj) },
+            modifier = Modifier.testTag("quiz_subject_chip_$subj"),
           )
         }
       }
     }
 
+    item {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+          selected = allGradesScope && allSemestersScope,
+          onClick = { onScopeChange(true, true) },
+          label = { Text("Semua Paket Mapel (25 Soal)") },
+        )
+        FilterChip(
+          selected = !allGradesScope || !allSemestersScope,
+          onClick = { onScopeChange(false, false) },
+          label = { Text("Filter K$selectedGrade ${selectedSemester.shortLabel}") },
+        )
+      }
+    }
+
+    if (!allGradesScope || !allSemestersScope) {
+      item {
+        GradeAndSemesterSelector(
+          selectedGrade = selectedGrade,
+          selectedSemester = selectedSemester,
+          onSelect = onGradeSemesterChange,
+        )
+      }
+    }
+
     if (!isManageTab) {
-      // Student Quiz & Anti-Cheat Exam Launcher
       item {
         Card(
           shape = RoundedCornerShape(22.dp),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+          colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          ),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-              Text("Kuis Latihan Interaktif", style = MaterialTheme.typography.titleLarge)
+              Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+              Text("Latihan 25 Soal: $activeSubject", style = MaterialTheme.typography.titleLarge)
             }
             Text(
-              "Tersedia ${questions.size} soal untuk Kelas $selectedGrade (${selectedSemester.label}). Setiap jawaban dilengkapi alasan sesuai buku kurikulum.",
+              "Paket lengkap 25 soal latihan $activeSubject di rumah. Setiap jawaban benar/salah disertai alasan sesuai buku kurikulum.",
               style = MaterialTheme.typography.bodyMedium,
             )
             Button(
               onClick = {
-                if (questions.isNotEmpty()) {
-                  sessionQuestions = questions
-                  sessionTitle = "Kuis Kelas $selectedGrade (${selectedSemester.shortLabel})"
-                  isExamMode = false
+                scope.launch {
+                  val pack = onLoadAll25ForSubject(activeSubject)
+                  if (pack.isNotEmpty()) {
+                    sessionQuestions = pack
+                    sessionTitle = "Latihan 25 Soal • $activeSubject"
+                    isExamMode = false
+                  }
                 }
               },
-              enabled = questions.isNotEmpty(),
               modifier = Modifier.fillMaxWidth().testTag("start_practice_quiz_btn"),
             ) {
-              Text("Mulai Kuis Latihan (${questions.size} Soal)")
+              Text("Mulai Latihan 25 Soal $activeSubject")
             }
           }
         }
@@ -266,39 +290,43 @@ fun QuizExamScreen(
       item {
         Card(
           shape = RoundedCornerShape(22.dp),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)),
+          colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          ),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Icon(Icons.Filled.Security, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-              Text("Ujian Terkunci Anti-Kecurangan", style = MaterialTheme.typography.titleLarge)
+              Icon(Icons.Filled.Security, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+              Text("Simulasi Ujian Terkunci Anti-Curang", style = MaterialTheme.typography.titleLarge)
             }
             Text(
-              "Dilengkapi pengunci jawaban per nomor, timer otomatis, deteksi pindah tab/aplikasi (auto-kunci pada 3x pelanggaran), dan notifikasi otomatis hasil ke orang tua & guru.",
+              "Persiapan ujian resmi dengan pengunci jawaban per nomor, timer otomatis, deteksi pindah tab/aplikasi (auto-kunci 3x), dan notifikasi otomatis ke HP Orang Tua.",
               style = MaterialTheme.typography.bodyMedium,
             )
             Button(
               onClick = {
-                if (questions.isNotEmpty()) {
-                  sessionQuestions = questions
-                  sessionTitle = "Ujian Terkunci Kelas $selectedGrade (${selectedSemester.shortLabel})"
-                  isExamMode = true
+                scope.launch {
+                  val pack = if (subjectFilter == "Semua") questions else onLoadAll25ForSubject(activeSubject)
+                  if (pack.isNotEmpty()) {
+                    sessionQuestions = pack
+                    sessionTitle = "Ujian Terkunci • $activeSubject"
+                    isExamMode = true
+                  }
                 }
               },
-              enabled = questions.isNotEmpty(),
               colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
               modifier = Modifier.fillMaxWidth().testTag("start_locked_exam_btn"),
             ) {
               Icon(Icons.Filled.Lock, contentDescription = null)
               Spacer(modifier = Modifier.size(6.dp))
-              Text("Mulai Ujian Terkunci")
+              Text("Mulai Ujian Terkunci (${questions.size} Soal Tersaring)")
             }
           }
         }
       }
     } else {
-      // Teacher Question Management, Excel Import, A4 Print
       item {
         Card(
           shape = RoundedCornerShape(20.dp),
@@ -306,7 +334,7 @@ fun QuizExamScreen(
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Impor Excel & Cetak Kertas A4", style = MaterialTheme.typography.titleMedium)
+            Text("Impor Soal Excel & Cetak Kertas A4 (Orang Tua)", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               Button(
                 onClick = {
@@ -367,7 +395,7 @@ fun QuizExamScreen(
           SearchInputBar(
             query = searchQuery,
             onQueryChange = { onFilterChange(subjectFilter, it) },
-            placeholder = "Cari soal ujian...",
+            placeholder = "Cari soal di bank soal (${questions.size} tampil)...",
             testTag = "quiz_search_input",
             modifier = Modifier.weight(1f),
           )
@@ -394,9 +422,10 @@ fun QuizExamScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Text(
-                text = "Kelas ${q.gradeLevel} • ${q.subject} • Kunci: ${letters.getOrElse(q.correctOptionIndex) { "A" }}",
+                text = "Kls ${q.gradeLevel} • ${q.subject} • Kunci: ${letters.getOrElse(q.correctOptionIndex) { "A" }}",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
               )
               Row {
                 IconButton(onClick = { editingQuestion = q }) {
@@ -424,6 +453,7 @@ fun QuizExamScreen(
       initial = editingQuestion,
       defaultGrade = selectedGrade,
       defaultSemester = selectedSemester,
+      defaultSubject = activeSubject,
       onSave = { saved ->
         onSaveQuestion(saved)
         showEditor = false
@@ -464,7 +494,6 @@ private fun ActiveQuizRunner(
     onFinish(correct, questions.size, tabSwitchCount, review)
   }
 
-  // Anti-cheating tab/app switch detector via Android Lifecycle ON_PAUSE
   DisposableEffect(lifecycleOwner, isExamMode) {
     val observer = LifecycleEventObserver { _, event ->
       if (isExamMode && event == Lifecycle.Event.ON_PAUSE) {
@@ -512,10 +541,15 @@ private fun ActiveQuizRunner(
         Text("Soal ${currentIndex + 1} dari ${questions.size}", style = MaterialTheme.typography.bodyMedium)
       }
       if (isExamMode) {
-        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp)) {
+        Surface(
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          shape = RoundedCornerShape(12.dp),
+        ) {
           Text(
             text = "${remainingSeconds / 60}:${(remainingSeconds % 60).toString().padStart(2, '0')}",
             style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
           )
         }
@@ -523,8 +557,11 @@ private fun ActiveQuizRunner(
     }
 
     if (isExamMode) {
+      val bannerBg = if (tabSwitchCount == 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.errorContainer
+      val bannerFg = if (tabSwitchCount == 0) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer
       Surface(
-        color = if (tabSwitchCount == 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.errorContainer,
+        color = bannerBg,
+        contentColor = bannerFg,
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().testTag("anti_cheat_banner"),
       ) {
@@ -536,7 +573,7 @@ private fun ActiveQuizRunner(
           Icon(
             imageVector = if (tabSwitchCount == 0) Icons.Filled.Security else Icons.Filled.Warning,
             contentDescription = null,
-            tint = if (tabSwitchCount == 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+            tint = bannerFg,
           )
           Text(
             text = if (tabSwitchCount == 0) {
@@ -545,6 +582,7 @@ private fun ActiveQuizRunner(
               "Peringatan Pindah Tab: $tabSwitchCount/3 (Otomatis dikunci pada 3x!)"
             },
             style = MaterialTheme.typography.labelLarge,
+            color = bannerFg,
           )
         }
       }
@@ -571,8 +609,14 @@ private fun ActiveQuizRunner(
             selected -> MaterialTheme.colorScheme.primaryContainer
             else -> MaterialTheme.colorScheme.surfaceVariant
           }
+          val fg = when {
+            selected && isLocked -> MaterialTheme.colorScheme.onSecondaryContainer
+            selected -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurface
+          }
           Surface(
             color = bg,
+            contentColor = fg,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
               .fillMaxWidth()
@@ -593,17 +637,16 @@ private fun ActiveQuizRunner(
               Text(
                 text = "${letters[idx]}.",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = fg,
               )
-              Text(optText, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+              Text(optText, style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.weight(1f))
               if (selected && isLocked) {
-                Icon(Icons.Filled.Lock, contentDescription = "Terkunci", tint = MaterialTheme.colorScheme.secondary)
+                Icon(Icons.Filled.Lock, contentDescription = "Terkunci", tint = fg)
               }
             }
           }
         }
 
-        // Answer Lock Button
         OutlinedButton(
           onClick = { if (chosenIdx != null) lockedQuestions[currentIndex] = true },
           enabled = chosenIdx != null && !isLocked,
@@ -653,7 +696,7 @@ private fun ActiveQuizRunner(
       icon = { Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
       title = { Text("Deteksi Pindah Tab / Aplikasi") },
       text = {
-        Text("Sistem anti-kecurangan mencatat Anda meninggalkan layar ujian ($tabSwitchCount/3 kali). Tetap fokus di aplikasi agar ujian tidak terkunci otomatis.")
+        Text("Sistem anti-kecurangan mencatat Anda meninggalkan layar ujian ($tabSwitchCount/3 kali). Tetap fokus agar ujian tidak terkunci otomatis.")
       },
       confirmButton = {
         Button(onClick = { showCheatWarning = false }) { Text("Saya Mengerti") }
@@ -699,14 +742,37 @@ private fun QuizResultSummaryView(
             "Benar ${result.correctCount} dari ${result.totalQuestions} soal • +${result.earnedPoints} Poin Bintang!",
             style = MaterialTheme.typography.titleMedium,
           )
+          Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.padding(12.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
+              Text(
+                text = SubjectCatalog.encouragementForScore(result.score, result.studentName),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
+            }
+          }
           Text(
             text = if (result.tabSwitchCount == 0) {
-              "Integritas Jujur: 0 pindah tab • Notifikasi otomatis terkirim ke Orang Tua & Guru."
+              "Integritas Jujur: 0 pindah tab • Notifikasi otomatis terkirim ke HP Orang Tua."
             } else {
-              "Catatan Pengawas: Terdeteksi ${result.tabSwitchCount}x pindah tab • Terekap di Analitik."
+              "Catatan Belajar: Terdeteksi ${result.tabSwitchCount}x pindah tab • Terekap di Raport Virtual."
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = if (result.tabSwitchCount == 0) AppBrandColors.LeafGreen else MaterialTheme.colorScheme.error,
+            color = if (result.tabSwitchCount == 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
           )
         }
       }
@@ -719,12 +785,11 @@ private fun QuizResultSummaryView(
     items(reviewItems) { (q, chosen) ->
       val isRight = chosen == q.correctOptionIndex
       val options = listOf(q.optionA, q.optionB, q.optionC, q.optionD)
+      val cardBg = if (isRight) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.errorContainer
+      val cardFg = if (isRight) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer
       Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-          containerColor = if (isRight) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
-          else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-        ),
+        colors = CardDefaults.cardColors(containerColor = cardBg, contentColor = cardFg),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -732,25 +797,28 @@ private fun QuizResultSummaryView(
             Icon(
               imageVector = if (isRight) Icons.Filled.CheckCircle else Icons.Filled.Warning,
               contentDescription = null,
-              tint = if (isRight) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+              tint = cardFg,
             )
-            Text(q.questionText, style = MaterialTheme.typography.titleSmall)
+            Text(q.questionText, style = MaterialTheme.typography.titleSmall, color = cardFg)
           }
           Text(
             "Jawaban Kamu: ${chosen?.let { "${letters[it]}. ${options[it]}" } ?: "Tidak dijawab"}",
             style = MaterialTheme.typography.bodyMedium,
-          )
-          Text(
-            "Jawaban Benar: ${letters[q.correctOptionIndex]}. ${options[q.correctOptionIndex]}",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.tertiary,
+            color = cardFg,
           )
           Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(10.dp)) {
-            Text(
-              text = "Alasan Kurikulum: ${q.curriculumExplanation}",
-              style = MaterialTheme.typography.bodyMedium,
-              modifier = Modifier.padding(10.dp),
-            )
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(
+                "Jawaban Benar: ${letters[q.correctOptionIndex]}. ${options[q.correctOptionIndex]}",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.tertiary,
+              )
+              Text(
+                text = "Alasan Kurikulum: ${q.curriculumExplanation}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
           }
         }
       }
@@ -761,7 +829,7 @@ private fun QuizResultSummaryView(
         onClick = onDone,
         modifier = Modifier.fillMaxWidth().height(50.dp).testTag("quiz_result_done_btn"),
       ) {
-        Text("Kembali ke Halaman Kuis")
+        Text("Kembali ke Halaman Latihan")
       }
     }
   }
@@ -772,10 +840,11 @@ private fun QuestionEditorDialog(
   initial: QuizQuestionEntity?,
   defaultGrade: Int,
   defaultSemester: SemesterType,
+  defaultSubject: String,
   onSave: (QuizQuestionEntity) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var subject by remember { mutableStateOf(initial?.subject ?: "Matematika") }
+  var subject by remember { mutableStateOf(initial?.subject ?: defaultSubject) }
   var grade by remember { mutableIntStateOf(initial?.gradeLevel ?: defaultGrade) }
   var semester by remember {
     mutableStateOf(
@@ -792,13 +861,17 @@ private fun QuestionEditorDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(if (initial == null) "Tambah Soal Ujian" else "Ubah Soal Ujian") },
+    title = { Text(if (initial == null) "Tambah Soal Latihan" else "Ubah Soal Latihan") },
     text = {
       Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Mata Pelajaran") }, singleLine = true)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          SubjectCatalog.ALL_SUBJECTS.forEach { subj ->
+            FilterChip(selected = subject == subj, onClick = { subject = subj }, label = { Text(subj) })
+          }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           SemesterType.entries.forEach { s ->
             FilterChip(selected = semester == s, onClick = { semester = s }, label = { Text(s.shortLabel) })
@@ -836,7 +909,7 @@ private fun QuestionEditorDialog(
               QuizQuestionEntity(
                 id = initial?.id ?: 0L,
                 materialId = initial?.materialId,
-                subject = subject.trim().ifBlank { "Umum" },
+                subject = subject,
                 gradeLevel = grade,
                 semester = semester.name,
                 questionText = qText.trim(),

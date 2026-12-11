@@ -57,12 +57,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.LearningMaterialEntity
 import com.example.data.local.SemesterType
-import com.example.data.local.UserRole
+import com.example.data.local.SubjectCatalog
 import com.example.ui.components.AnimatedAudioBars
 import com.example.ui.components.GradeAndSemesterSelector
 import com.example.ui.components.PointsBadgePill
@@ -71,9 +72,10 @@ import com.example.ui.components.subjectVisual
 
 @Composable
 fun LearnScreen(
-  userRole: UserRole,
   selectedGrade: Int,
   selectedSemester: SemesterType,
+  allGradesScope: Boolean,
+  allSemestersScope: Boolean,
   subjectFilter: String,
   searchQuery: String,
   materials: List<LearningMaterialEntity>,
@@ -81,6 +83,7 @@ fun LearnScreen(
   activeMaterialId: Long?,
   speechRate: Float,
   onGradeSemesterChange: (Int, SemesterType) -> Unit,
+  onScopeChange: (Boolean, Boolean) -> Unit,
   onFilterChange: (String, String) -> Unit,
   onToggleAudio: (LearningMaterialEntity) -> Unit,
   onStopAudio: () -> Unit,
@@ -95,19 +98,17 @@ fun LearnScreen(
   var editingMaterial by remember { mutableStateOf<LearningMaterialEntity?>(null) }
   var showAddDialog by remember { mutableStateOf(false) }
 
-  val subjects = listOf("Semua", "Bahasa Indonesia", "Matematika", "IPAS", "Pendidikan Pancasila", "Bahasa Jawa", "Seni & Budaya")
+  val subjects = remember { listOf("Semua") + SubjectCatalog.ALL_SUBJECTS }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
     floatingActionButton = {
-      if (userRole == UserRole.GURU) {
-        FloatingActionButton(
-          onClick = { showAddDialog = true },
-          containerColor = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.testTag("add_material_fab"),
-        ) {
-          Icon(Icons.Filled.Add, contentDescription = "Tambah Materi")
-        }
+      FloatingActionButton(
+        onClick = { showAddDialog = true },
+        containerColor = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.testTag("add_material_fab"),
+      ) {
+        Icon(Icons.Filled.Add, contentDescription = "Susun Ringkasan Materi")
       }
     },
   ) { innerPadding ->
@@ -119,27 +120,49 @@ fun LearnScreen(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
-        Text("Materi & Narasi Audio", style = MaterialTheme.typography.headlineSmall)
+        Text("Les Privat & Ringkasan Materi", style = MaterialTheme.typography.headlineSmall)
         Text(
-          "Kurikulum Merdeka Jawa Timur • Rangkuman mudah dimengerti bersama Kiki & Nando",
+          "Rangkuman lengkap mudah dimengerti seperti belajar di sekolah, audio narasi & susun ringkasan sendiri untuk 9 mapel.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
 
       item {
-        GradeAndSemesterSelector(
-          selectedGrade = selectedGrade,
-          selectedSemester = selectedSemester,
-          onSelect = onGradeSemesterChange,
-        )
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FilterChip(
+            selected = allGradesScope && allSemestersScope,
+            onClick = { onScopeChange(true, true) },
+            label = { Text("Semua Kelas & Semester") },
+            modifier = Modifier.testTag("learn_scope_all"),
+          )
+          FilterChip(
+            selected = !allGradesScope || !allSemestersScope,
+            onClick = { onScopeChange(false, false) },
+            label = { Text("Filter K$selectedGrade ${selectedSemester.shortLabel}") },
+            modifier = Modifier.testTag("learn_scope_filtered"),
+          )
+        }
+      }
+
+      if (!allGradesScope || !allSemestersScope) {
+        item {
+          GradeAndSemesterSelector(
+            selectedGrade = selectedGrade,
+            selectedSemester = selectedSemester,
+            onSelect = onGradeSemesterChange,
+          )
+        }
       }
 
       item {
         SearchInputBar(
           query = searchQuery,
           onQueryChange = { onFilterChange(subjectFilter, it) },
-          placeholder = "Cari judul materi atau mata pelajaran...",
+          placeholder = "Cari judul bab, ringkasan, atau mata pelajaran...",
           testTag = "learn_search_input",
         )
       }
@@ -174,9 +197,9 @@ fun LearnScreen(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Text("Belum ada materi untuk filter ini", style = MaterialTheme.typography.titleMedium)
+              Text("Belum ada ringkasan di filter ini", style = MaterialTheme.typography.titleMedium)
               Text(
-                "Coba pilih Kelas 1–6, ganti Semester Ganjil/Genap, atau hapus kata kunci pencarian.",
+                "Pilih 'Semua Kelas & Semester' untuk melihat seluruh 9 mata pelajaran, atau tekan + untuk menyusun ringkasan sendiri.",
                 style = MaterialTheme.typography.bodyMedium,
               )
             }
@@ -211,8 +234,9 @@ fun LearnScreen(
                   }
                 }
                 Column(modifier = Modifier.weight(1f)) {
+                  val tag = if (mat.isCustomNote) "Ringkasan Sendiri • " else "Les Bab ${mat.chapterNumber} • "
                   Text(
-                    text = "Bab ${mat.chapterNumber} • ${mat.subject} • ${selectedSemester.shortLabel}",
+                    text = "${tag}${mat.subject} • Kls ${mat.gradeLevel} (${mat.semester})",
                     style = MaterialTheme.typography.labelMedium,
                     color = tint,
                     fontWeight = FontWeight.Bold,
@@ -232,6 +256,8 @@ fun LearnScreen(
                 text = mat.summaryText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
               )
 
               Row(
@@ -250,27 +276,27 @@ fun LearnScreen(
                       modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.size(4.dp))
-                    Text(if (thisSpeaking) "Berhenti" else "Dengar Audio")
+                    Text(if (thisSpeaking) "Berhenti" else "Dengar")
                   }
                   if (thisSpeaking) {
                     AnimatedAudioBars(isPlaying = true)
                   }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                  if (userRole == UserRole.GURU) {
-                    IconButton(onClick = { editingMaterial = mat }) {
-                      Icon(Icons.Filled.Edit, contentDescription = "Ubah Materi")
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                  IconButton(onClick = { editingMaterial = mat }) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Ubah Ringkasan")
+                  }
+                  if (mat.isCustomNote) {
                     IconButton(onClick = { onDeleteMaterial(mat) }) {
-                      Icon(Icons.Filled.Delete, contentDescription = "Hapus Materi", tint = MaterialTheme.colorScheme.error)
+                      Icon(Icons.Filled.Delete, contentDescription = "Hapus Ringkasan", tint = MaterialTheme.colorScheme.error)
                     }
                   }
                   Button(
                     onClick = { readingMaterial = mat },
                     modifier = Modifier.testTag("material_open_btn_${mat.id}"),
                   ) {
-                    Text("Buka")
+                    Text("Baca Lengkap")
                   }
                 }
               }
@@ -281,7 +307,6 @@ fun LearnScreen(
     }
   }
 
-  // Full Lesson Reader Dialog with Audio Narration & End-of-Lesson Quiz Trigger
   readingMaterial?.let { mat ->
     BackHandler {
       onStopAudio()
@@ -347,7 +372,6 @@ private fun MaterialReaderDialog(
       color = MaterialTheme.colorScheme.background,
     ) {
       Column(modifier = Modifier.fillMaxSize()) {
-        // Header
         Row(
           modifier = Modifier
             .fillMaxWidth()
@@ -360,12 +384,20 @@ private fun MaterialReaderDialog(
             Text(
               text = "Kelas ${material.gradeLevel} • ${material.subject} • ${material.semester}",
               style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
-            Text(material.title, style = MaterialTheme.typography.titleLarge)
+            Text(
+              text = material.title,
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
           }
           IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_reader_button")) {
-            Icon(Icons.Filled.Close, contentDescription = "Tutup Materi")
+            Icon(
+              Icons.Filled.Close,
+              contentDescription = "Tutup Materi",
+              tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
           }
         }
 
@@ -376,10 +408,12 @@ private fun MaterialReaderDialog(
             .padding(16.dp),
           verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-          // Audio Narration Card
           Card(
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)),
+            colors = CardDefaults.cardColors(
+              containerColor = MaterialTheme.colorScheme.secondaryContainer,
+              contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
             modifier = Modifier.fillMaxWidth(),
           ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -389,12 +423,24 @@ private fun MaterialReaderDialog(
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                  Text("Narasi Audio Kiki & Nando", style = MaterialTheme.typography.titleSmall)
+                  Icon(
+                    Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                  )
+                  Text(
+                    "Narasi Audio Les Privat",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  )
                 }
                 AnimatedAudioBars(isPlaying = isSpeaking)
               }
-              Text(material.audioScript, style = MaterialTheme.typography.bodyLarge)
+              Text(
+                material.audioScript,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
               Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -408,7 +454,7 @@ private fun MaterialReaderDialog(
                     contentDescription = null,
                   )
                   Spacer(modifier = Modifier.size(6.dp))
-                  Text(if (isSpeaking) "Hentikan Suara" else "Bacakan Narasi")
+                  Text(if (isSpeaking) "Hentikan" else "Bacakan Audio")
                 }
                 listOf(0.85f to "Pelan", 0.95f to "Normal", 1.15f to "Cepat").forEach { (rate, label) ->
                   FilterChip(
@@ -421,17 +467,16 @@ private fun MaterialReaderDialog(
             }
           }
 
-          // Summary Card
           Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              Text("Rangkuman Mudah Dimengerti", style = MaterialTheme.typography.titleMedium)
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Text("Rangkuman Lengkap & Mudah Dimengerti", style = MaterialTheme.typography.titleMedium)
               Text(material.summaryText, style = MaterialTheme.typography.bodyLarge)
               Spacer(modifier = Modifier.height(4.dp))
-              Text("Poin Penting:", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+              Text("Poin Kunci Hafalan:", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
               material.keyPoints.lines().filter { it.isNotBlank() }.forEach { point ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   Text("•", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -460,7 +505,7 @@ private fun MaterialReaderDialog(
               onClick = onMarkComplete,
               modifier = Modifier.weight(1f).testTag("reader_complete_btn"),
             ) {
-              Text(if (material.isCompleted) "Sudah Selesai" else "Tandai Selesai")
+              Text(if (material.isCompleted) "Sudah Selesai" else "Tandai Selesai Les")
             }
           }
 
@@ -474,7 +519,7 @@ private fun MaterialReaderDialog(
           ) {
             Icon(Icons.Filled.Quiz, contentDescription = null)
             Spacer(modifier = Modifier.size(8.dp))
-            Text("Kerjakan Kuis Akhir Materi", style = MaterialTheme.typography.titleMedium)
+            Text("Kerjakan 25 Soal ${material.subject}", style = MaterialTheme.typography.titleMedium)
           }
         }
       }
@@ -491,7 +536,7 @@ private fun MaterialEditorDialog(
   onDismiss: () -> Unit,
 ) {
   var title by remember { mutableStateOf(initial?.title ?: "") }
-  var subject by remember { mutableStateOf(initial?.subject ?: "Matematika") }
+  var subject by remember { mutableStateOf(initial?.subject ?: SubjectCatalog.MATEMATIKA) }
   var grade by remember { mutableIntStateOf(initial?.gradeLevel ?: defaultGrade) }
   var semester by remember {
     mutableStateOf(
@@ -501,18 +546,23 @@ private fun MaterialEditorDialog(
   var summary by remember { mutableStateOf(initial?.summaryText ?: "") }
   var audio by remember { mutableStateOf(initial?.audioScript ?: "") }
   var keyPoints by remember { mutableStateOf(initial?.keyPoints ?: "") }
-  var ref by remember { mutableStateOf(initial?.curriculumRef ?: "Buku Kurikulum Merdeka Disdik Jatim") }
+  var ref by remember { mutableStateOf(initial?.curriculumRef ?: "Ringkasan Belajar di Rumah (Kurikulum Merdeka)") }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(if (initial == null) "Tambah Materi Baru" else "Ubah Materi") },
+    title = { Text(if (initial == null) "Susun Ringkasan Materi" else "Ubah Ringkasan Materi") },
     text = {
       Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Judul Materi") }, singleLine = true)
-        OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Mata Pelajaran") }, singleLine = true)
+        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Judul Ringkasan / Bab") }, singleLine = true)
+        Text("Mata Pelajaran:", style = MaterialTheme.typography.labelLarge)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          SubjectCatalog.ALL_SUBJECTS.forEach { subj ->
+            FilterChip(selected = subject == subj, onClick = { subject = subj }, label = { Text(subj) })
+          }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           SemesterType.entries.forEach { s ->
             FilterChip(selected = semester == s, onClick = { semester = s }, label = { Text(s.shortLabel) })
@@ -523,10 +573,10 @@ private fun MaterialEditorDialog(
             FilterChip(selected = grade == g, onClick = { grade = g }, label = { Text("K$g") })
           }
         }
-        OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text("Rangkuman Mudah Dimengerti") }, minLines = 2)
-        OutlinedTextField(value = audio, onValueChange = { audio = it }, label = { Text("Naskah Audio Narasi") }, minLines = 2)
-        OutlinedTextField(value = keyPoints, onValueChange = { keyPoints = it }, label = { Text("Poin Penting (pisahkan baris)") }, minLines = 2)
-        OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("Referensi Buku Kurikulum") }, singleLine = true)
+        OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text("Isi Ringkasan Materi (Mudah Dimengerti)") }, minLines = 3)
+        OutlinedTextField(value = audio, onValueChange = { audio = it }, label = { Text("Naskah Bacaan Audio (opsional)") }, minLines = 2)
+        OutlinedTextField(value = keyPoints, onValueChange = { keyPoints = it }, label = { Text("Poin Penting (pisahkan per baris)") }, minLines = 2)
+        OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("Sumber / Buku Kurikulum") }, singleLine = true)
       }
     },
     confirmButton = {
@@ -537,7 +587,7 @@ private fun MaterialEditorDialog(
               LearningMaterialEntity(
                 id = initial?.id ?: 0L,
                 title = title.trim(),
-                subject = subject.trim().ifBlank { "Umum" },
+                subject = subject,
                 gradeLevel = grade,
                 semester = semester.name,
                 chapterNumber = initial?.chapterNumber ?: 1,
@@ -545,11 +595,12 @@ private fun MaterialEditorDialog(
                 audioScript = audio.trim().ifBlank { summary.trim() },
                 keyPoints = keyPoints.trim().ifBlank { summary.trim() },
                 curriculumRef = ref.trim(),
+                isCustomNote = initial?.isCustomNote ?: true,
               )
             )
           }
         },
-      ) { Text("Simpan") }
+      ) { Text("Simpan Ringkasan") }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
   )

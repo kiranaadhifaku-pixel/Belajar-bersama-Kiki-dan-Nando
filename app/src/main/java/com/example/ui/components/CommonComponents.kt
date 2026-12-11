@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Calculate
@@ -32,9 +32,11 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -64,7 +66,6 @@ fun GradeAndSemesterSelector(
   modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    // Semester Ganjil / Genap Toggle
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -103,7 +104,6 @@ fun GradeAndSemesterSelector(
       }
     }
 
-    // Kelas 1..6 Pills
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -115,12 +115,7 @@ fun GradeAndSemesterSelector(
         FilterChip(
           selected = selected,
           onClick = { onSelect(grade, selectedSemester) },
-          label = {
-            Text(
-              text = "Kelas $grade",
-              style = MaterialTheme.typography.labelLarge,
-            )
-          },
+          label = { Text("Kelas $grade", style = MaterialTheme.typography.labelLarge) },
           colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -255,8 +250,11 @@ fun subjectVisual(subject: String): Pair<ImageVector, Color> {
     subject.contains("Matematika", ignoreCase = true) -> Icons.Filled.Calculate to AppBrandColors.KikiTeal
     subject.contains("IPAS", ignoreCase = true) -> Icons.Filled.Science to AppBrandColors.LeafGreen
     subject.contains("Pancasila", ignoreCase = true) -> Icons.Filled.Flag to AppBrandColors.NandoOrange
+    subject.contains("Inggris", ignoreCase = true) -> Icons.Filled.Translate to Color(0xFF0284C7)
     subject.contains("Jawa", ignoreCase = true) -> Icons.Filled.Language to AppBrandColors.GrapePurple
     subject.contains("Seni", ignoreCase = true) -> Icons.Filled.Brush to AppBrandColors.RosePink
+    subject.contains("PJOK", ignoreCase = true) -> Icons.AutoMirrored.Filled.DirectionsRun to Color(0xFFEA580C)
+    subject.contains("Agama", ignoreCase = true) -> Icons.Filled.Mosque to Color(0xFF0D9488)
     else -> Icons.AutoMirrored.Filled.MenuBook to AppBrandColors.GoldStar
   }
 }
