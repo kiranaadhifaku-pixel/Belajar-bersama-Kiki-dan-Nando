@@ -1,15 +1,24 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,13 +55,20 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.SemesterType
@@ -64,6 +80,7 @@ fun GradeAndSemesterSelector(
   selectedSemester: SemesterType,
   onSelect: (Int, SemesterType) -> Unit,
   modifier: Modifier = Modifier,
+  isGradeLocked: Boolean = true,
 ) {
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Row(
@@ -78,10 +95,12 @@ fun GradeAndSemesterSelector(
         val active = sem == selectedSemester
         val bg by animateColorAsState(
           targetValue = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+          animationSpec = tween(200),
           label = "sem_bg",
         )
         val fg by animateColorAsState(
           targetValue = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+          animationSpec = tween(200),
           label = "sem_fg",
         )
         Box(
@@ -104,27 +123,113 @@ fun GradeAndSemesterSelector(
       }
     }
 
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      (1..6).forEach { grade ->
-        val selected = grade == selectedGrade
-        FilterChip(
-          selected = selected,
-          onClick = { onSelect(grade, selectedSemester) },
-          label = { Text("Kelas $grade", style = MaterialTheme.typography.labelLarge) },
-          colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-          ),
-          modifier = Modifier.testTag("grade_chip_$grade"),
-        )
+    if (isGradeLocked) {
+      Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("locked_grade_pill_$selectedGrade"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Lock,
+            contentDescription = "Kelas Terkunci",
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(16.dp),
+          )
+          Text(
+            text = "Kelas $selectedGrade SD • Terkunci sesuai profil terdaftar",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+    } else {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        (1..6).forEach { grade ->
+          val selected = grade == selectedGrade
+          FilterChip(
+            selected = selected,
+            onClick = { onSelect(grade, selectedSemester) },
+            label = { Text("Kelas $grade", style = MaterialTheme.typography.labelLarge) },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+              selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+            modifier = Modifier.testTag("grade_chip_$grade"),
+          )
+        }
       }
     }
   }
+}
+
+@Composable
+fun AnimatedEntranceItem(
+  index: Int = 0,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  var visible by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) { visible = true }
+  val delayMs = (index.coerceIn(0, 6) * 35)
+  AnimatedVisibility(
+    visible = visible,
+    enter = fadeIn(tween(durationMillis = 220, delayMillis = delayMs)) +
+      slideInVertically(
+        animationSpec = tween(durationMillis = 240, delayMillis = delayMs, easing = FastOutSlowInEasing),
+        initialOffsetY = { it / 8 },
+      ),
+    modifier = modifier,
+  ) {
+    content()
+  }
+}
+
+fun Modifier.bouncyPress(interactionSource: MutableInteractionSource): Modifier = composed {
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val scale by animateFloatAsState(
+    targetValue = if (isPressed) 0.97f else 1f,
+    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+    label = "bouncy_scale",
+  )
+  this.graphicsLayer {
+    scaleX = scale
+    scaleY = scale
+  }
+}
+
+@Composable
+fun AnimatedCounterText(
+  targetValue: Int,
+  suffix: String = "",
+  style: TextStyle = MaterialTheme.typography.titleMedium,
+  color: Color = MaterialTheme.colorScheme.onSurface,
+  fontWeight: FontWeight = FontWeight.Bold,
+) {
+  val animatedValue by animateIntAsState(
+    targetValue = targetValue,
+    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+    label = "counter_anim",
+  )
+  Text(
+    text = "$animatedValue$suffix",
+    style = style,
+    color = color,
+    fontWeight = fontWeight,
+  )
 }
 
 @Composable

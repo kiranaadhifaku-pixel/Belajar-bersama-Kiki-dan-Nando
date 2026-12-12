@@ -1,8 +1,16 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,9 +79,12 @@ import com.example.data.local.StudentDecrypted
 import com.example.data.local.SubjectCatalog
 import com.example.data.local.UserEntity
 import com.example.data.local.UserRole
+import com.example.ui.components.AnimatedCounterText
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.GradeAndSemesterSelector
 import com.example.ui.components.PointsBadgePill
 import com.example.ui.components.ProfileAvatarImage
+import com.example.ui.components.bouncyPress
 import com.example.ui.theme.AppBrandColors
 
 @Composable
@@ -97,97 +108,284 @@ fun DashboardScreen(
   modifier: Modifier = Modifier,
 ) {
   val activeStudent = students.firstOrNull { it.id == user.linkedStudentId } ?: students.firstOrNull()
-  val points = activeStudent?.totalPoints ?: 380
-  val streak = activeStudent?.currentStreak ?: 6
+  val points = activeStudent?.totalPoints ?: 0
+  val streak = activeStudent?.currentStreak ?: 1
   val unlockedBadges = badges.count { it.isUnlocked }
-  val avgScore = if (results.isEmpty()) 90 else results.map { it.score }.average().toInt()
+  val avgScore = if (results.isEmpty()) 0 else results.map { it.score }.average().toInt()
   val completedLessons = allMaterials.count { it.isCompleted }
   val totalLessons = allMaterials.size.coerceAtLeast(1)
   val role = runCatching { UserRole.valueOf(user.role) }.getOrDefault(UserRole.ANAK)
+  val childLabel = activeStudent?.fullName ?: user.displayName
 
   var quoteIdx by remember { mutableIntStateOf(0) }
   val quoteText = activeStudent?.motivationNote?.takeIf { it.isNotBlank() }
     ?: SubjectCatalog.MOTIVATION_QUOTES[quoteIdx % SubjectCatalog.MOTIVATION_QUOTES.size]
+
+  val animatedProgress by animateFloatAsState(
+    targetValue = (completedLessons.toFloat() / totalLessons.toFloat()).coerceIn(0f, 1f),
+    animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+    label = "dash_progress",
+  )
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    // Cheerful Indonesian SD Theme Card + Clickable Profile Photo
+    // Cheerful Indonesian SD Theme Card + Locked Profile & Grade
     item {
-      Card(
-        shape = RoundedCornerShape(24.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-          Image(
-            painter = painterResource(id = R.drawable.img_sd_indonesia_hero_1797030531168),
-            contentDescription = "Ilustrasi Anak Sekolah Dasar Indonesia",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(145.dp),
-          )
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .background(
-                Brush.horizontalGradient(
-                  listOf(
-                    MaterialTheme.colorScheme.primary,
-                    AppBrandColors.KikiTeal,
+      AnimatedEntranceItem(index = 0) {
+        Card(
+          shape = RoundedCornerShape(24.dp),
+          elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            Image(
+              painter = painterResource(id = R.drawable.sdn_sengon_kepatihan_hero_1797039279388),
+              contentDescription = "Ilustrasi Anak SD di SDN Sengon -Kepatihan JOMBANG",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(145.dp),
+            )
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                  Brush.horizontalGradient(
+                    listOf(
+                      MaterialTheme.colorScheme.primary,
+                      AppBrandColors.KikiTeal,
+                    )
                   )
                 )
-              )
-              .padding(16.dp),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(16.dp),
             ) {
-              ProfileAvatarImage(
-                avatarKey = activeAvatarKey,
-                role = role,
-                size = 64.dp,
-                contentDescription = "Foto Profil ${user.displayName}",
-                borderColor = Color.White,
-                borderWidth = 2.5.dp,
-                showEditBadge = true,
-                modifier = Modifier
-                  .clickable(onClick = onOpenAvatarPicker)
-                  .testTag("dash_avatar_picker_btn"),
-              )
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Surface(
-                  color = Color.Black.copy(alpha = 0.24f),
-                  shape = RoundedCornerShape(50),
-                ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+              ) {
+                ProfileAvatarImage(
+                  avatarKey = activeAvatarKey,
+                  role = role,
+                  size = 64.dp,
+                  contentDescription = "Foto Profil ${user.displayName}",
+                  borderColor = Color.White,
+                  borderWidth = 2.5.dp,
+                  showEditBadge = true,
+                  modifier = Modifier
+                    .clickable(onClick = onOpenAvatarPicker)
+                    .testTag("dash_avatar_picker_btn"),
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Surface(
+                    color = Color.Black.copy(alpha = 0.24f),
+                    shape = RoundedCornerShape(50),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp),
+                      )
+                      Text(
+                        text = "${role.label} • Kelas $selectedGrade SD (Terkunci)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                      )
+                    }
+                  }
                   Text(
-                    text = "Les Privat Rumah • ${role.label}",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "Halo, ${user.displayName}!",
+                    style = MaterialTheme.typography.titleLarge,
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = if (role == UserRole.ANAK) {
+                      "Ayo belajar 30 menit hari ini (2 mapel) bersama Kiki & Nando!"
+                    } else {
+                      "Dampingi $childLabel belajar Kelas $selectedGrade SD & pantau progres real-time."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.95f),
                   )
                 }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Motivational & Encouraging Quote Card (Animated switch on tap)
+    item {
+      AnimatedEntranceItem(index = 1) {
+        Card(
+          shape = RoundedCornerShape(20.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { quoteIdx++ }
+            .testTag("dash_motivation_card"),
+        ) {
+          Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Surface(
+              color = MaterialTheme.colorScheme.secondary,
+              shape = CircleShape,
+              modifier = Modifier.size(42.dp),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  Icons.Filled.AutoAwesome,
+                  contentDescription = "Kalimat Motivasi",
+                  tint = MaterialTheme.colorScheme.onSecondary,
+                )
+              }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(
+                text = "Kalimat Motivasi & Penyemangat",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                fontWeight = FontWeight.Bold,
+              )
+              AnimatedContent(
+                targetState = quoteText,
+                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+                label = "quote_anim",
+              ) { qText ->
                 Text(
-                  text = "Halo, ${user.displayName}!",
-                  style = MaterialTheme.typography.titleLarge,
-                  color = Color.White,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
+                  text = "\"$qText\"",
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  fontStyle = FontStyle.Italic,
+                )
+              }
+              Text(
+                text = SubjectCatalog.encouragementForScore(avgScore, childLabel),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // Gamification Stats Strip with Animated Counters
+    item {
+      AnimatedEntranceItem(index = 2) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          StatMiniCard(
+            title = "Poin Bintang",
+            numericValue = points,
+            icon = Icons.Filled.Star,
+            tint = AppBrandColors.GoldStar,
+            modifier = Modifier.weight(1f),
+          )
+          StatMiniCard(
+            title = "Streak Aktif",
+            numericValue = streak,
+            suffix = " Hari",
+            icon = Icons.Filled.LocalFireDepartment,
+            tint = AppBrandColors.NandoOrange,
+            modifier = Modifier.weight(1f),
+          )
+          StatMiniCard(
+            title = "Lencana",
+            numericValue = unlockedBadges,
+            suffix = "/${badges.size}",
+            icon = Icons.Filled.EmojiEvents,
+            tint = AppBrandColors.GrapePurple,
+            modifier = Modifier.weight(1f),
+          )
+          StatMiniCard(
+            title = "Rata Nilai",
+            numericValue = avgScore,
+            icon = Icons.Filled.BarChart,
+            tint = AppBrandColors.LeafGreen,
+            modifier = Modifier.weight(1f),
+          )
+        }
+      }
+    }
+
+    // Overall Home Learning Progress + Live Dual-Phone Monitor Shortcut
+    item {
+      AnimatedEntranceItem(index = 3) {
+        Card(
+          shape = RoundedCornerShape(20.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                "Progres Belajar 9 Mapel (Kelas $selectedGrade)",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = "$completedLessons/$totalLessons Bab",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
+            LinearProgressIndicator(
+              progress = { animatedProgress },
+              modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(6.dp)),
+            )
+            val activeMonitor = isBroadcasting || isParentWatching
+            Surface(
+              color = if (activeMonitor) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onNavigateTab("attendance") }
+                .testTag("dash_live_monitor_shortcut"),
+            ) {
+              Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(
+                  Icons.Filled.CastConnected,
+                  contentDescription = null,
+                  tint = if (activeMonitor) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                  text = if (role == UserRole.ANAK) {
-                    "Ketuk foto profil untuk mengganti avatar, lalu ayo belajar bersama Kiki & Nando!"
-                  } else {
-                    "Dampingi ananda belajar di rumah & pantau progres secara real-time."
+                  text = when {
+                    isBroadcasting -> "HP Anak sedang menyiarkan progres real-time ke HP Orang Tua"
+                    isParentWatching -> "HP Orang Tua terhubung real-time ke HP Anak"
+                    else -> "Ketuk untuk hubungkan Pantau Real-Time HP Anak ↔ HP Orang Tua"
                   },
                   style = MaterialTheme.typography.bodyMedium,
-                  color = Color.White.copy(alpha = 0.95f),
+                  color = if (activeMonitor) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.weight(1f),
                 )
               }
             }
@@ -196,160 +394,7 @@ fun DashboardScreen(
       }
     }
 
-    // Motivational & Encouraging Quote Card (High Contrast)
-    item {
-      Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        modifier = Modifier
-          .fillMaxWidth()
-          .clip(RoundedCornerShape(20.dp))
-          .clickable { quoteIdx++ }
-          .testTag("dash_motivation_card"),
-      ) {
-        Row(
-          modifier = Modifier.padding(14.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          Surface(
-            color = MaterialTheme.colorScheme.secondary,
-            shape = CircleShape,
-            modifier = Modifier.size(42.dp),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                Icons.Filled.AutoAwesome,
-                contentDescription = "Kalimat Motivasi",
-                tint = MaterialTheme.colorScheme.onSecondary,
-              )
-            }
-          }
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-              text = "Kalimat Motivasi & Penyemangat",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
-              fontWeight = FontWeight.Bold,
-            )
-            Text(
-              text = "\"$quoteText\"",
-              style = MaterialTheme.typography.bodyLarge,
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
-              fontStyle = FontStyle.Italic,
-            )
-            Text(
-              text = SubjectCatalog.encouragementForScore(avgScore, activeStudent?.fullName ?: user.displayName),
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
-            )
-          }
-        }
-      }
-    }
-
-    // Gamification Stats Strip
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        StatMiniCard(
-          title = "Poin Bintang",
-          value = "$points",
-          icon = Icons.Filled.Star,
-          tint = AppBrandColors.GoldStar,
-          modifier = Modifier.weight(1f),
-        )
-        StatMiniCard(
-          title = "Streak Aktif",
-          value = "$streak Hari",
-          icon = Icons.Filled.LocalFireDepartment,
-          tint = AppBrandColors.NandoOrange,
-          modifier = Modifier.weight(1f),
-        )
-        StatMiniCard(
-          title = "Lencana",
-          value = "$unlockedBadges/${badges.size}",
-          icon = Icons.Filled.EmojiEvents,
-          tint = AppBrandColors.GrapePurple,
-          modifier = Modifier.weight(1f),
-        )
-        StatMiniCard(
-          title = "Rata Nilai",
-          value = "$avgScore",
-          icon = Icons.Filled.BarChart,
-          tint = AppBrandColors.LeafGreen,
-          modifier = Modifier.weight(1f),
-        )
-      }
-    }
-
-    // Overall Home Learning Progress + Live Dual-Phone Monitor Shortcut
-    item {
-      Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              "Progres Belajar 9 Mata Pelajaran",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-              text = "$completedLessons/$totalLessons Bab",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          }
-          LinearProgressIndicator(
-            progress = { completedLessons.toFloat() / totalLessons.toFloat() },
-            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(6.dp)),
-          )
-          val activeMonitor = isBroadcasting || isParentWatching
-          Surface(
-            color = if (activeMonitor) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(14.dp))
-              .clickable { onNavigateTab("attendance") }
-              .testTag("dash_live_monitor_shortcut"),
-          ) {
-            Row(
-              modifier = Modifier.padding(10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Icon(
-                Icons.Filled.CastConnected,
-                contentDescription = null,
-                tint = if (activeMonitor) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
-              )
-              Text(
-                text = when {
-                  isBroadcasting -> "HP Anak sedang menyiarkan progres real-time ke HP Orang Tua"
-                  isParentWatching -> "HP Orang Tua terhubung real-time ke HP Anak"
-                  else -> "Ketuk untuk hubungkan Pantau Real-Time HP Anak ↔ HP Orang Tua"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (activeMonitor) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-              )
-            }
-          }
-        }
-      }
-    }
-
-    // Grade 1-6 & Semester Ganjil / Genap Selector
+    // Semester Switcher (Grade strictly locked to active profile)
     item {
       Card(
         shape = RoundedCornerShape(20.dp),
@@ -358,7 +403,7 @@ fun DashboardScreen(
       ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Pilih Jenjang SD & Semester Belajar",
+            text = "Semester & Jenjang Belajar Terkunci",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
           )
@@ -366,12 +411,13 @@ fun DashboardScreen(
             selectedGrade = selectedGrade,
             selectedSemester = selectedSemester,
             onSelect = onGradeSemesterChange,
+            isGradeLocked = true,
           )
         }
       }
     }
 
-    // Quick Menu Grid (Strictly matched container/content colors)
+    // Quick Menu Grid with bouncy press feedback
     item {
       Text(
         text = "Tujuan Belajar di Rumah",
@@ -395,7 +441,7 @@ fun DashboardScreen(
           )
           QuickMenuCard(
             title = "Latihan 25 Soal",
-            subtitle = "Persiapan Ujian + A4",
+            subtitle = "Per Mapel Kls $selectedGrade + A4",
             icon = Icons.Filled.Quiz,
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             titleColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -408,8 +454,8 @@ fun DashboardScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           QuickMenuCard(
-            title = "Pantau Real-Time",
-            subtitle = "HP Anak ↔ Orang Tua",
+            title = "Pantau & Jadwal",
+            subtitle = "30 Mnt/Hari (2 Mapel)",
             icon = Icons.Filled.CastConnected,
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             titleColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -545,7 +591,7 @@ fun DashboardScreen(
       }
     }
 
-    // Upcoming Home Schedule Preview
+    // Daily 30-Min (2 Subjects/Day) Schedule Preview
     item {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -553,12 +599,12 @@ fun DashboardScreen(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "Jadwal Les Rumah Kelas $selectedGrade (${selectedSemester.shortLabel})",
+          text = "Jadwal 30 Mnt/Hari Kelas $selectedGrade (${selectedSemester.shortLabel})",
           style = MaterialTheme.typography.titleLarge,
           color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-          text = "Lihat Semua",
+          text = "Ubah Jadwal",
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.primary,
           modifier = Modifier
@@ -568,7 +614,7 @@ fun DashboardScreen(
         )
       }
       Spacer(modifier = Modifier.height(6.dp))
-      val previewList = schedules.take(3)
+      val previewList = schedules.take(4)
       if (previewList.isEmpty()) {
         Text("Belum ada jadwal untuk filter ini.", style = MaterialTheme.typography.bodyMedium)
       } else {
@@ -589,7 +635,7 @@ fun DashboardScreen(
                 Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Column(modifier = Modifier.weight(1f)) {
                   Text("${dayLabel(item.dayOfWeek)} • ${item.subject}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                  Text("${item.startTime}–${item.endTime} • ${item.tutorModeLabel}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  Text("${item.startTime}–${item.endTime} (15 mnt) • ${item.tutorModeLabel}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
               }
             }
@@ -603,7 +649,8 @@ fun DashboardScreen(
 @Composable
 private fun StatMiniCard(
   title: String,
-  value: String,
+  numericValue: Int,
+  suffix: String = "",
   icon: ImageVector,
   tint: Color,
   modifier: Modifier = Modifier,
@@ -619,7 +666,12 @@ private fun StatMiniCard(
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Icon(imageVector = icon, contentDescription = title, tint = tint, modifier = Modifier.size(22.dp))
-      Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+      AnimatedCounterText(
+        targetValue = numericValue,
+        suffix = suffix,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
       Text(
         text = title,
         style = MaterialTheme.typography.labelMedium,
@@ -644,12 +696,18 @@ private fun QuickMenuCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val interactionSource = remember { MutableInteractionSource() }
   Card(
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = containerColor),
     modifier = modifier
+      .bouncyPress(interactionSource)
       .clip(RoundedCornerShape(20.dp))
-      .clickable(onClick = onClick)
+      .clickable(
+        interactionSource = interactionSource,
+        indication = androidx.compose.material3.ripple(),
+        onClick = onClick,
+      )
       .testTag(testTag),
   ) {
     Column(
@@ -678,5 +736,6 @@ fun dayLabel(dayOfWeek: Int): String = when (dayOfWeek) {
   4 -> "Kamis"
   5 -> "Jumat"
   6 -> "Sabtu"
+  7 -> "Minggu"
   else -> "Hari $dayOfWeek"
 }

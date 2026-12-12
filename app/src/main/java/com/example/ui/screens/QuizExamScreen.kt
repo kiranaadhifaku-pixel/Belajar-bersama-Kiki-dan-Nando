@@ -4,6 +4,16 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,9 +76,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -78,9 +90,9 @@ import com.example.data.local.ExamResultEntity
 import com.example.data.local.QuizQuestionEntity
 import com.example.data.local.SemesterType
 import com.example.data.local.SubjectCatalog
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.GradeAndSemesterSelector
 import com.example.ui.components.SearchInputBar
-import com.example.ui.theme.AppBrandColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -88,7 +100,6 @@ import kotlinx.coroutines.launch
 fun QuizExamScreen(
   selectedGrade: Int,
   selectedSemester: SemesterType,
-  allGradesScope: Boolean,
   allSemestersScope: Boolean,
   subjectFilter: String,
   searchQuery: String,
@@ -97,9 +108,9 @@ fun QuizExamScreen(
   activeQuizTitle: String?,
   onConsumeLaunchedQuiz: () -> Unit,
   onGradeSemesterChange: (Int, SemesterType) -> Unit,
-  onScopeChange: (Boolean, Boolean) -> Unit,
+  onSemesterScopeChange: (Boolean) -> Unit,
   onFilterChange: (String, String) -> Unit,
-  onLoadAll25ForSubject: suspend (String) -> List<QuizQuestionEntity>,
+  onLoad25ForSubject: suspend (String) -> List<QuizQuestionEntity>,
   onSaveQuestion: (QuizQuestionEntity) -> Unit,
   onDeleteQuestion: (QuizQuestionEntity) -> Unit,
   onImportExcel: (Uri) -> Unit,
@@ -174,9 +185,9 @@ fun QuizExamScreen(
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item {
-      Text("Latihan 25 Soal & Persiapan Ujian", style = MaterialTheme.typography.headlineSmall)
+      Text("Bank Soal Kelas $selectedGrade SD (Per Mapel)", style = MaterialTheme.typography.headlineSmall)
       Text(
-        "Pilih 1 dari 9 mata pelajaran (masing-masing 25 soal), pengunci jawaban, anti-kecurangan, impor Excel & cetak A4.",
+        "Setiap mata pelajaran memiliki 25 soal khusus Kelas $selectedGrade SD (13 Ganjil + 12 Genap), pengunci jawaban, anti-curang & cetak A4.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -207,6 +218,12 @@ fun QuizExamScreen(
     }
 
     item {
+      Text(
+        text = "Pilih Mata Pelajaran (Kelas $selectedGrade SD):",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(modifier = Modifier.height(6.dp))
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -227,101 +244,104 @@ fun QuizExamScreen(
     item {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
-          selected = allGradesScope && allSemestersScope,
-          onClick = { onScopeChange(true, true) },
-          label = { Text("Semua Paket Mapel (25 Soal)") },
+          selected = allSemestersScope,
+          onClick = { onSemesterScopeChange(true) },
+          label = { Text("Lengkap 25 Soal (Ganjil+Genap)") },
         )
         FilterChip(
-          selected = !allGradesScope || !allSemestersScope,
-          onClick = { onScopeChange(false, false) },
-          label = { Text("Filter K$selectedGrade ${selectedSemester.shortLabel}") },
+          selected = !allSemestersScope,
+          onClick = { onSemesterScopeChange(false) },
+          label = { Text("Hanya ${selectedSemester.shortLabel}") },
         )
       }
     }
 
-    if (!allGradesScope || !allSemestersScope) {
-      item {
-        GradeAndSemesterSelector(
-          selectedGrade = selectedGrade,
-          selectedSemester = selectedSemester,
-          onSelect = onGradeSemesterChange,
-        )
-      }
+    item {
+      GradeAndSemesterSelector(
+        selectedGrade = selectedGrade,
+        selectedSemester = selectedSemester,
+        onSelect = onGradeSemesterChange,
+        isGradeLocked = true,
+      )
     }
 
     if (!isManageTab) {
       item {
-        Card(
-          shape = RoundedCornerShape(22.dp),
-          colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-          ),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-              Text("Latihan 25 Soal: $activeSubject", style = MaterialTheme.typography.titleLarge)
-            }
-            Text(
-              "Paket lengkap 25 soal latihan $activeSubject di rumah. Setiap jawaban benar/salah disertai alasan sesuai buku kurikulum.",
-              style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(
-              onClick = {
-                scope.launch {
-                  val pack = onLoadAll25ForSubject(activeSubject)
-                  if (pack.isNotEmpty()) {
-                    sessionQuestions = pack
-                    sessionTitle = "Latihan 25 Soal • $activeSubject"
-                    isExamMode = false
+        AnimatedEntranceItem(index = 0) {
+          Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(
+              containerColor = MaterialTheme.colorScheme.primaryContainer,
+              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("Latihan 25 Soal: $activeSubject (Kls $selectedGrade)", style = MaterialTheme.typography.titleLarge)
+              }
+              Text(
+                "Bank soal khusus Kelas $selectedGrade SD mata pelajaran $activeSubject (${if (allSemestersScope) "25 soal lengkap Ganjil + Genap" else "${questions.size} soal ${selectedSemester.label}"}). Setiap jawaban disertai alasan buku kurikulum.",
+                style = MaterialTheme.typography.bodyMedium,
+              )
+              Button(
+                onClick = {
+                  scope.launch {
+                    val pack = onLoad25ForSubject(activeSubject)
+                    if (pack.isNotEmpty()) {
+                      sessionQuestions = pack
+                      sessionTitle = "Latihan 25 Soal • Kls $selectedGrade • $activeSubject"
+                      isExamMode = false
+                    }
                   }
-                }
-              },
-              modifier = Modifier.fillMaxWidth().testTag("start_practice_quiz_btn"),
-            ) {
-              Text("Mulai Latihan 25 Soal $activeSubject")
+                },
+                modifier = Modifier.fillMaxWidth().testTag("start_practice_quiz_btn"),
+              ) {
+                Text("Mulai Latihan 25 Soal $activeSubject")
+              }
             }
           }
         }
       }
 
       item {
-        Card(
-          shape = RoundedCornerShape(22.dp),
-          colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-          ),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Icon(Icons.Filled.Security, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-              Text("Simulasi Ujian Terkunci Anti-Curang", style = MaterialTheme.typography.titleLarge)
-            }
-            Text(
-              "Persiapan ujian resmi dengan pengunci jawaban per nomor, timer otomatis, deteksi pindah tab/aplikasi (auto-kunci 3x), dan notifikasi otomatis ke HP Orang Tua.",
-              style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(
-              onClick = {
-                scope.launch {
-                  val pack = if (subjectFilter == "Semua") questions else onLoadAll25ForSubject(activeSubject)
-                  if (pack.isNotEmpty()) {
-                    sessionQuestions = pack
-                    sessionTitle = "Ujian Terkunci • $activeSubject"
-                    isExamMode = true
+        AnimatedEntranceItem(index = 1) {
+          Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(
+              containerColor = MaterialTheme.colorScheme.secondaryContainer,
+              contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.Security, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text("Ujian Terkunci Anti-Curang (Kls $selectedGrade)", style = MaterialTheme.typography.titleLarge)
+              }
+              Text(
+                "Simulasi ujian Kelas $selectedGrade SD dengan pengunci jawaban per nomor, timer otomatis, deteksi pindah tab/aplikasi (auto-kunci 3x), dan notifikasi ke HP Orang Tua.",
+                style = MaterialTheme.typography.bodyMedium,
+              )
+              Button(
+                onClick = {
+                  scope.launch {
+                    val pack = if (subjectFilter == "Semua") questions else onLoad25ForSubject(activeSubject)
+                    if (pack.isNotEmpty()) {
+                      sessionQuestions = pack
+                      sessionTitle = "Ujian Terkunci • Kls $selectedGrade • $activeSubject"
+                      isExamMode = true
+                    }
                   }
-                }
-              },
-              colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-              modifier = Modifier.fillMaxWidth().testTag("start_locked_exam_btn"),
-            ) {
-              Icon(Icons.Filled.Lock, contentDescription = null)
-              Spacer(modifier = Modifier.size(6.dp))
-              Text("Mulai Ujian Terkunci (${questions.size} Soal Tersaring)")
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                modifier = Modifier.fillMaxWidth().testTag("start_locked_exam_btn"),
+              ) {
+                Icon(Icons.Filled.Lock, contentDescription = null)
+                Spacer(modifier = Modifier.size(6.dp))
+                Text("Mulai Ujian Terkunci (${questions.size} Soal Kls $selectedGrade)")
+              }
             }
           }
         }
@@ -593,68 +613,87 @@ private fun ActiveQuizRunner(
       modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
     )
 
-    Card(
-      shape = RoundedCornerShape(22.dp),
-      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(q.subject, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Text(q.questionText, style = MaterialTheme.typography.titleLarge)
+    AnimatedContent(
+      targetState = currentIndex,
+      transitionSpec = {
+        val dir = if (targetState >= initialState) 1 else -1
+        (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { dir * it / 6 }) togetherWith
+          (fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { -dir * it / 6 })
+      },
+      label = "quiz_question_anim",
+    ) { animIdx ->
+      val aq = questions[animIdx]
+      val aChosen = selectedAnswers[animIdx]
+      val aLocked = lockedQuestions[animIdx] == true
+      val aOptions = listOf(aq.optionA, aq.optionB, aq.optionC, aq.optionD)
 
-        options.forEachIndexed { idx, optText ->
-          val selected = chosenIdx == idx
-          val bg = when {
-            selected && isLocked -> MaterialTheme.colorScheme.secondaryContainer
-            selected -> MaterialTheme.colorScheme.primaryContainer
-            else -> MaterialTheme.colorScheme.surfaceVariant
-          }
-          val fg = when {
-            selected && isLocked -> MaterialTheme.colorScheme.onSecondaryContainer
-            selected -> MaterialTheme.colorScheme.onPrimaryContainer
-            else -> MaterialTheme.colorScheme.onSurface
-          }
-          Surface(
-            color = bg,
-            contentColor = fg,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(16.dp))
-              .border(
-                width = if (selected) 2.dp else 0.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
-                shape = RoundedCornerShape(16.dp),
-              )
-              .clickable(enabled = !isLocked) { selectedAnswers[currentIndex] = idx }
-              .testTag("quiz_option_$idx"),
-          ) {
-            Row(
-              modifier = Modifier.padding(14.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
+      Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text(
+            text = "${aq.subject} • Kelas ${aq.gradeLevel} (${aq.semester})",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          Text(aq.questionText, style = MaterialTheme.typography.titleLarge)
+
+          aOptions.forEachIndexed { idx, optText ->
+            val selected = aChosen == idx
+            val bg = when {
+              selected && aLocked -> MaterialTheme.colorScheme.secondaryContainer
+              selected -> MaterialTheme.colorScheme.primaryContainer
+              else -> MaterialTheme.colorScheme.surfaceVariant
+            }
+            val fg = when {
+              selected && aLocked -> MaterialTheme.colorScheme.onSecondaryContainer
+              selected -> MaterialTheme.colorScheme.onPrimaryContainer
+              else -> MaterialTheme.colorScheme.onSurface
+            }
+            Surface(
+              color = bg,
+              contentColor = fg,
+              shape = RoundedCornerShape(16.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .border(
+                  width = if (selected) 2.dp else 0.dp,
+                  color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                  shape = RoundedCornerShape(16.dp),
+                )
+                .clickable(enabled = !aLocked) { selectedAnswers[animIdx] = idx }
+                .testTag("quiz_option_$idx"),
             ) {
-              Text(
-                text = "${letters[idx]}.",
-                style = MaterialTheme.typography.titleMedium,
-                color = fg,
-              )
-              Text(optText, style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.weight(1f))
-              if (selected && isLocked) {
-                Icon(Icons.Filled.Lock, contentDescription = "Terkunci", tint = fg)
+              Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Text(
+                  text = "${letters[idx]}.",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = fg,
+                )
+                Text(optText, style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.weight(1f))
+                if (selected && aLocked) {
+                  Icon(Icons.Filled.Lock, contentDescription = "Terkunci", tint = fg)
+                }
               }
             }
           }
-        }
 
-        OutlinedButton(
-          onClick = { if (chosenIdx != null) lockedQuestions[currentIndex] = true },
-          enabled = chosenIdx != null && !isLocked,
-          modifier = Modifier.fillMaxWidth().testTag("lock_answer_btn"),
-        ) {
-          Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.size(6.dp))
-          Text(if (isLocked) "Jawaban Sudah Dikunci (Aman)" else "Kunci Jawaban Nomor Ini")
+          OutlinedButton(
+            onClick = { if (aChosen != null) lockedQuestions[animIdx] = true },
+            enabled = aChosen != null && !aLocked,
+            modifier = Modifier.fillMaxWidth().testTag("lock_answer_btn"),
+          ) {
+            Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.size(6.dp))
+            Text(if (aLocked) "Jawaban Sudah Dikunci (Aman)" else "Kunci Jawaban Nomor Ini")
+          }
         }
       }
     }
@@ -712,6 +751,14 @@ private fun QuizResultSummaryView(
   onDone: () -> Unit,
 ) {
   val letters = listOf("A", "B", "C", "D")
+  val trophyScale = remember { Animatable(0.86f) }
+  LaunchedEffect(Unit) {
+    trophyScale.animateTo(
+      targetValue = 1f,
+      animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+    )
+  }
+
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
     contentPadding = PaddingValues(16.dp),
@@ -721,7 +768,12 @@ private fun QuizResultSummaryView(
       Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+          .fillMaxWidth()
+          .graphicsLayer {
+            scaleX = trophyScale.value
+            scaleY = trophyScale.value
+          },
       ) {
         Column(
           modifier = Modifier.padding(20.dp),
@@ -845,7 +897,7 @@ private fun QuestionEditorDialog(
   onDismiss: () -> Unit,
 ) {
   var subject by remember { mutableStateOf(initial?.subject ?: defaultSubject) }
-  var grade by remember { mutableIntStateOf(initial?.gradeLevel ?: defaultGrade) }
+  val lockedGrade = defaultGrade
   var semester by remember {
     mutableStateOf(
       initial?.semester?.let { runCatching { SemesterType.valueOf(it) }.getOrNull() } ?: defaultSemester
@@ -877,9 +929,18 @@ private fun QuestionEditorDialog(
             FilterChip(selected = semester == s, onClick = { semester = s }, label = { Text(s.shortLabel) })
           }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          (1..6).forEach { g ->
-            FilterChip(selected = grade == g, onClick = { grade = g }, label = { Text("K$g") })
+        Surface(
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          shape = RoundedCornerShape(10.dp),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text("Kelas $lockedGrade SD (Terkunci)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
           }
         }
         OutlinedTextField(value = qText, onValueChange = { qText = it }, label = { Text("Pertanyaan") }, minLines = 2)
@@ -910,7 +971,7 @@ private fun QuestionEditorDialog(
                 id = initial?.id ?: 0L,
                 materialId = initial?.materialId,
                 subject = subject,
-                gradeLevel = grade,
+                gradeLevel = lockedGrade,
                 semester = semester.name,
                 questionText = qText.trim(),
                 optionA = optA.trim(),
@@ -919,7 +980,7 @@ private fun QuestionEditorDialog(
                 optionD = optD.trim().ifBlank { "-" },
                 correctOptionIndex = correctIdx,
                 curriculumExplanation = explanation.trim().ifBlank {
-                  "Sesuai Buku Kurikulum Merdeka Disdik Jawa Timur Kelas $grade."
+                  "Sesuai Buku Kurikulum Merdeka Disdik Jawa Timur Kelas $lockedGrade."
                 },
                 isExamQuestion = true,
               )

@@ -19,6 +19,9 @@ interface UserDao {
   @Query("SELECT * FROM users WHERE id = :id LIMIT 1")
   suspend fun getById(id: Long): UserEntity?
 
+  @Query("SELECT * FROM users ORDER BY createdAt ASC")
+  fun observeAllUsers(): Flow<List<UserEntity>>
+
   @Query("SELECT COUNT(*) FROM users")
   suspend fun count(): Int
 
@@ -38,6 +41,9 @@ interface StudentDao {
       "ORDER BY gradeLevel ASC, fullName ASC"
   )
   fun observeStudents(grade: Int, query: String): Flow<List<StudentEntity>>
+
+  @Query("SELECT * FROM students WHERE id = :id")
+  fun observeStudentById(id: Long): Flow<List<StudentEntity>>
 
   @Query("SELECT * FROM students ORDER BY gradeLevel ASC, fullName ASC")
   suspend fun getAllOnce(): List<StudentEntity>
@@ -126,6 +132,9 @@ interface QuizDao {
   @Query("SELECT * FROM quiz_questions WHERE materialId = :materialId ORDER BY id ASC")
   suspend fun getByMaterial(materialId: Long): List<QuizQuestionEntity>
 
+  @Query("SELECT * FROM quiz_questions WHERE gradeLevel = :grade AND subject = :subject ORDER BY id ASC")
+  suspend fun getByGradeAndSubject(grade: Int, subject: String): List<QuizQuestionEntity>
+
   @Query("SELECT * FROM quiz_questions WHERE subject = :subject ORDER BY id ASC")
   suspend fun getBySubjectAll(subject: String): List<QuizQuestionEntity>
 
@@ -158,12 +167,16 @@ interface QuizDao {
 interface ExamResultDao {
   @Query(
     "SELECT * FROM exam_results " +
-      "WHERE (:grade = 0 OR gradeLevel = :grade) " +
+      "WHERE studentId = :studentId " +
+      "AND (:grade = 0 OR gradeLevel = :grade) " +
       "AND (:semester = 'ALL' OR semester = :semester) " +
       "AND (studentName LIKE '%' || :query || '%' OR subject LIKE '%' || :query || '%') " +
       "ORDER BY completedAt DESC"
   )
-  fun observeResults(grade: Int, semester: String, query: String): Flow<List<ExamResultEntity>>
+  fun observeResultsForStudent(studentId: Long, grade: Int, semester: String, query: String): Flow<List<ExamResultEntity>>
+
+  @Query("SELECT * FROM exam_results WHERE studentId = :studentId ORDER BY completedAt DESC")
+  suspend fun getForStudentOnce(studentId: Long): List<ExamResultEntity>
 
   @Query("SELECT * FROM exam_results ORDER BY completedAt DESC")
   suspend fun getAllOnce(): List<ExamResultEntity>
@@ -185,16 +198,21 @@ interface ExamResultDao {
 interface StudyLogDao {
   @Query(
     "SELECT * FROM study_logs " +
-      "WHERE (:grade = 0 OR gradeLevel = :grade) " +
+      "WHERE studentId = :studentId " +
+      "AND (:grade = 0 OR gradeLevel = :grade) " +
       "AND semester = :semester " +
       "AND (studentName LIKE '%' || :query || '%' OR subject LIKE '%' || :query || '%' OR status LIKE '%' || :query || '%' OR note LIKE '%' || :query || '%') " +
       "ORDER BY dateIso DESC, updatedAt DESC"
   )
-  fun observeStudyLogs(
+  fun observeStudyLogsForStudent(
+    studentId: Long,
     grade: Int,
     semester: String,
     query: String,
   ): Flow<List<StudyLogEntity>>
+
+  @Query("SELECT * FROM study_logs WHERE studentId = :studentId ORDER BY dateIso DESC")
+  suspend fun getForStudentOnce(studentId: Long): List<StudyLogEntity>
 
   @Query("SELECT * FROM study_logs ORDER BY dateIso DESC")
   suspend fun getAllOnce(): List<StudyLogEntity>
@@ -279,6 +297,9 @@ interface NotificationDao {
 
   @Query("SELECT COUNT(*) FROM notifications WHERE (targetRole = 'ALL' OR targetRole = :role) AND isRead = 0")
   fun observeUnreadCount(role: String): Flow<Int>
+
+  @Query("SELECT COUNT(*) FROM notifications")
+  suspend fun count(): Int
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(notification: NotificationEntity): Long

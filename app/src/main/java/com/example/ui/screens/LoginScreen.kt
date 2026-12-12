@@ -1,10 +1,21 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -45,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,28 +76,43 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.StudentDecrypted
+import com.example.data.local.UserEntity
 import com.example.data.local.UserRole
 import com.example.ui.viewmodel.AuthUiState
 
 @Composable
 fun LoginScreen(
   authState: AuthUiState,
+  registeredUsers: List<UserEntity>,
+  registeredStudents: List<StudentDecrypted>,
   onLogin: (String, String, UserRole) -> Unit,
-  onRegister: (String, String, UserRole, String, String, String, Int) -> Unit,
+  onRegister: (String, String, UserRole, String, String, String, Int, Long?, String, String) -> Unit,
   onLoadRecoveryQuestion: (String, UserRole) -> Unit,
   onResetPassword: (String, UserRole, String, String, () -> Unit) -> Unit,
   onClearMessages: () -> Unit,
 ) {
   var selectedRole by remember { mutableStateOf(UserRole.ANAK) }
-  var isRegisterMode by remember { mutableStateOf(false) }
+  var isRegisterMode by remember { mutableStateOf(registeredUsers.isEmpty()) }
+  var hasInitializedMode by remember { mutableStateOf(false) }
   var showRecoveryDialog by remember { mutableStateOf(false) }
+
+  LaunchedEffect(registeredUsers.size) {
+    if (!hasInitializedMode) {
+      isRegisterMode = registeredUsers.isEmpty()
+      hasInitializedMode = true
+    }
+  }
 
   var username by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
   var displayName by remember { mutableStateOf("") }
   var recoveryQuestion by remember { mutableStateOf("Apa nama maskot di aplikasi ini?") }
   var recoveryAnswer by remember { mutableStateOf("") }
-  var selectedGrade by remember { mutableIntStateOf(4) }
+  var selectedGrade by remember { mutableIntStateOf(1) }
+  var selectedGender by remember { mutableStateOf("L") }
+  var existingChildId by remember { mutableStateOf<Long?>(null) }
+  var childNameInput by remember { mutableStateOf("") }
   var showPassword by remember { mutableStateOf(false) }
 
   Box(
@@ -117,6 +145,8 @@ fun LoginScreen(
               .weight(1f)
               .widthIn(max = 520.dp)
               .verticalScroll(rememberScrollState()),
+            registeredUsers = registeredUsers,
+            registeredStudents = registeredStudents,
             selectedRole = selectedRole,
             onRoleChange = { selectedRole = it; onClearMessages() },
             isRegisterMode = isRegisterMode,
@@ -133,21 +163,44 @@ fun LoginScreen(
             onRecoveryAnswerChange = { recoveryAnswer = it },
             selectedGrade = selectedGrade,
             onGradeChange = { selectedGrade = it },
+            selectedGender = selectedGender,
+            onGenderChange = { selectedGender = it },
+            existingChildId = existingChildId,
+            onExistingChildSelect = { child ->
+              existingChildId = child?.id
+              if (child != null) {
+                selectedGrade = child.gradeLevel
+              }
+            },
+            childNameInput = childNameInput,
+            onChildNameChange = { childNameInput = it },
             showPassword = showPassword,
             onToggleShowPassword = { showPassword = !showPassword },
             authState = authState,
             onSubmit = {
               if (isRegisterMode) {
-                onRegister(username, displayName, selectedRole, password, recoveryQuestion, recoveryAnswer, selectedGrade)
+                onRegister(
+                  username,
+                  displayName,
+                  selectedRole,
+                  password,
+                  recoveryQuestion,
+                  recoveryAnswer,
+                  selectedGrade,
+                  existingChildId,
+                  childNameInput,
+                  selectedGender,
+                )
               } else {
                 onLogin(username, password, selectedRole)
               }
             },
             onOpenRecovery = { onClearMessages(); showRecoveryDialog = true },
-            onFillDemo = { role, u, p ->
-              selectedRole = role
-              username = u
-              password = p
+            onSelectRegisteredAccount = { acc ->
+              val r = runCatching { UserRole.valueOf(acc.role) }.getOrDefault(UserRole.ANAK)
+              selectedRole = r
+              username = acc.username
+              password = ""
               isRegisterMode = false
               onClearMessages()
             },
@@ -167,6 +220,8 @@ fun LoginScreen(
             modifier = Modifier
               .fillMaxWidth()
               .widthIn(max = 520.dp),
+            registeredUsers = registeredUsers,
+            registeredStudents = registeredStudents,
             selectedRole = selectedRole,
             onRoleChange = { selectedRole = it; onClearMessages() },
             isRegisterMode = isRegisterMode,
@@ -183,21 +238,44 @@ fun LoginScreen(
             onRecoveryAnswerChange = { recoveryAnswer = it },
             selectedGrade = selectedGrade,
             onGradeChange = { selectedGrade = it },
+            selectedGender = selectedGender,
+            onGenderChange = { selectedGender = it },
+            existingChildId = existingChildId,
+            onExistingChildSelect = { child ->
+              existingChildId = child?.id
+              if (child != null) {
+                selectedGrade = child.gradeLevel
+              }
+            },
+            childNameInput = childNameInput,
+            onChildNameChange = { childNameInput = it },
             showPassword = showPassword,
             onToggleShowPassword = { showPassword = !showPassword },
             authState = authState,
             onSubmit = {
               if (isRegisterMode) {
-                onRegister(username, displayName, selectedRole, password, recoveryQuestion, recoveryAnswer, selectedGrade)
+                onRegister(
+                  username,
+                  displayName,
+                  selectedRole,
+                  password,
+                  recoveryQuestion,
+                  recoveryAnswer,
+                  selectedGrade,
+                  existingChildId,
+                  childNameInput,
+                  selectedGender,
+                )
               } else {
                 onLogin(username, password, selectedRole)
               }
             },
             onOpenRecovery = { onClearMessages(); showRecoveryDialog = true },
-            onFillDemo = { role, u, p ->
-              selectedRole = role
-              username = u
-              password = p
+            onSelectRegisteredAccount = { acc ->
+              val r = runCatching { UserRole.valueOf(acc.role) }.getOrDefault(UserRole.ANAK)
+              selectedRole = r
+              username = acc.username
+              password = ""
               isRegisterMode = false
               onClearMessages()
             },
@@ -228,6 +306,17 @@ fun LoginScreen(
 
 @Composable
 private fun LoginHeroPanel(modifier: Modifier = Modifier) {
+  val floatTransition = rememberInfiniteTransition(label = "hero_float")
+  val bobOffset by floatTransition.animateFloat(
+    initialValue = -3f,
+    targetValue = 3f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Reverse,
+    ),
+    label = "avatar_bob",
+  )
+
   Column(
     modifier = modifier,
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -239,8 +328,8 @@ private fun LoginHeroPanel(modifier: Modifier = Modifier) {
       modifier = Modifier.fillMaxWidth(),
     ) {
       Image(
-        painter = painterResource(id = R.drawable.img_sd_indonesia_hero_1797030531168),
-        contentDescription = "Ilustrasi Kartun Anak SD di Sekolah Dasar Indonesia",
+        painter = painterResource(id = R.drawable.sdn_sengon_kepatihan_hero_1797039279388),
+        contentDescription = "Ilustrasi Kartun Anak SD di SDN Sengon -Kepatihan JOMBANG",
         contentScale = ContentScale.Crop,
         modifier = Modifier
           .fillMaxWidth()
@@ -257,6 +346,7 @@ private fun LoginHeroPanel(modifier: Modifier = Modifier) {
         contentDescription = "Kartun Siswi SD Indonesia",
         contentScale = ContentScale.Crop,
         modifier = Modifier
+          .offset(y = bobOffset.dp)
           .size(48.dp)
           .clip(CircleShape)
           .border(2.dp, MaterialTheme.colorScheme.secondary, CircleShape),
@@ -280,6 +370,7 @@ private fun LoginHeroPanel(modifier: Modifier = Modifier) {
         contentDescription = "Kartun Siswa SD Indonesia",
         contentScale = ContentScale.Crop,
         modifier = Modifier
+          .offset(y = (-bobOffset).dp)
           .size(48.dp)
           .clip(CircleShape)
           .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
@@ -291,6 +382,8 @@ private fun LoginHeroPanel(modifier: Modifier = Modifier) {
 @Composable
 private fun LoginFormCard(
   modifier: Modifier = Modifier,
+  registeredUsers: List<UserEntity>,
+  registeredStudents: List<StudentDecrypted>,
   selectedRole: UserRole,
   onRoleChange: (UserRole) -> Unit,
   isRegisterMode: Boolean,
@@ -307,12 +400,18 @@ private fun LoginFormCard(
   onRecoveryAnswerChange: (String) -> Unit,
   selectedGrade: Int,
   onGradeChange: (Int) -> Unit,
+  selectedGender: String,
+  onGenderChange: (String) -> Unit,
+  existingChildId: Long?,
+  onExistingChildSelect: (StudentDecrypted?) -> Unit,
+  childNameInput: String,
+  onChildNameChange: (String) -> Unit,
   showPassword: Boolean,
   onToggleShowPassword: () -> Unit,
   authState: AuthUiState,
   onSubmit: () -> Unit,
   onOpenRecovery: () -> Unit,
-  onFillDemo: (UserRole, String, String) -> Unit,
+  onSelectRegisteredAccount: (UserEntity) -> Unit,
 ) {
   Card(
     shape = RoundedCornerShape(24.dp),
@@ -324,11 +423,33 @@ private fun LoginFormCard(
       modifier = Modifier.padding(20.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text(
-        text = if (isRegisterMode) "Buat Akun Keluarga Baru" else "Masuk ke Les Privat Rumah",
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
+      AnimatedContent(
+        targetState = isRegisterMode,
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        label = "auth_title",
+      ) { reg ->
+        Text(
+          text = if (reg) "Daftar Akun Keluarga Baru" else "Masuk ke Les Privat Rumah",
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+
+      if (!isRegisterMode && registeredUsers.isEmpty()) {
+        Surface(
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = "Belum ada akun terdaftar di perangkat ini. Tekan 'Daftar Akun Baru' untuk membuat profil Anak atau Orang Tua.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(12.dp),
+          )
+        }
+      }
 
       Text(
         text = "Pilih Peran di Rumah (Anak atau Orang Tua):",
@@ -385,7 +506,7 @@ private fun LoginFormCard(
           OutlinedTextField(
             value = displayName,
             onValueChange = onDisplayNameChange,
-            label = { Text(if (selectedRole == UserRole.ANAK) "Nama Lengkap Anak" else "Nama Orang Tua") },
+            label = { Text(if (selectedRole == UserRole.ANAK) "Nama Lengkap Anak" else "Nama Lengkap Orang Tua") },
             leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
@@ -393,17 +514,58 @@ private fun LoginFormCard(
               .fillMaxWidth()
               .testTag("register_fullname_input"),
           )
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text("Kelas SD:", style = MaterialTheme.typography.labelLarge)
-            (1..6).forEach { g ->
-              FilterChip(
-                selected = selectedGrade == g,
-                onClick = { onGradeChange(g) },
-                label = { Text("$g") },
+
+          if (selectedRole == UserRole.ORANG_TUA) {
+            if (registeredStudents.isNotEmpty()) {
+              Text("Hubungkan ke Profil Anak Terdaftar (atau buat baru):", style = MaterialTheme.typography.labelLarge)
+              Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                FilterChip(
+                  selected = existingChildId == null,
+                  onClick = { onExistingChildSelect(null) },
+                  label = { Text("Buat Profil Anak Baru") },
+                )
+                registeredStudents.forEach { st ->
+                  FilterChip(
+                    selected = existingChildId == st.id,
+                    onClick = { onExistingChildSelect(st) },
+                    label = { Text("${st.fullName} (Kls ${st.gradeLevel})") },
+                  )
+                }
+              }
+            }
+            if (existingChildId == null) {
+              OutlinedTextField(
+                value = childNameInput,
+                onValueChange = onChildNameChange,
+                label = { Text("Nama Anak yang Didampingi") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().testTag("register_child_name_input"),
               )
+            }
+          }
+
+          if (selectedRole == UserRole.ANAK || existingChildId == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              FilterChip(selected = selectedGender == "L", onClick = { onGenderChange("L") }, label = { Text("Laki-laki") })
+              FilterChip(selected = selectedGender == "P", onClick = { onGenderChange("P") }, label = { Text("Perempuan") })
+            }
+            Text("Pilih Kelas SD (Terkunci setelah daftar):", style = MaterialTheme.typography.labelLarge)
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              (1..6).forEach { g ->
+                FilterChip(
+                  selected = selectedGrade == g,
+                  onClick = { onGradeChange(g) },
+                  label = { Text("Kelas $g") },
+                  modifier = Modifier.testTag("register_grade_chip_$g"),
+                )
+              }
             }
           }
         }
@@ -520,25 +682,28 @@ private fun LoginFormCard(
         }
       }
 
-      if (!isRegisterMode) {
+      if (!isRegisterMode && registeredUsers.isNotEmpty()) {
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = "Isi Cepat Akun Keluarga (Offline SQLite):",
+          text = "Akun Terdaftar di Perangkat Ini:",
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          OutlinedButton(
-            onClick = { onFillDemo(UserRole.ANAK, "anak1", "kiki123") },
-            modifier = Modifier.weight(1f).testTag("demo_anak_btn"),
-          ) { Text("HP Anak (Murid)", style = MaterialTheme.typography.labelLarge) }
-          OutlinedButton(
-            onClick = { onFillDemo(UserRole.ORANG_TUA, "ortu1", "ortu123") },
-            modifier = Modifier.weight(1f).testTag("demo_ortu_btn"),
-          ) { Text("HP Orang Tua", style = MaterialTheme.typography.labelLarge) }
+          registeredUsers.forEach { acc ->
+            val r = runCatching { UserRole.valueOf(acc.role) }.getOrDefault(UserRole.ANAK)
+            FilterChip(
+              selected = username.equals(acc.username, ignoreCase = true) && selectedRole == r,
+              onClick = { onSelectRegisteredAccount(acc) },
+              label = { Text("${acc.displayName} (${r.label} • Kls ${acc.gradeLevel})") },
+              modifier = Modifier.testTag("registered_account_chip_${acc.id}"),
+            )
+          }
         }
       }
     }

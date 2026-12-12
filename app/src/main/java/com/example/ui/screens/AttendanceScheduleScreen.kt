@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -69,6 +71,7 @@ import com.example.data.local.StudyLogEntity
 import com.example.data.local.StudyStatus
 import com.example.data.local.SubjectCatalog
 import com.example.data.local.UserRole
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.GradeAndSemesterSelector
 import com.example.ui.components.SearchInputBar
 import com.example.ui.theme.AppBrandColors
@@ -375,13 +378,53 @@ fun AttendanceScheduleScreen(
           }
         }
       } else {
-        // Tab 1: Home Schedule & Study Logs
+        // Tab 1: Daily 30-Minute Schedule (2 Subjects/Day) & Study Logs
         item {
           GradeAndSemesterSelector(
             selectedGrade = selectedGrade,
             selectedSemester = selectedSemester,
             onSelect = onGradeSemesterChange,
+            isGradeLocked = true,
           )
+        }
+
+        item {
+          AnimatedEntranceItem(index = 0) {
+            val daySubjectCount = if (scheduleDayFilter in 1..7) schedules.size else 2
+            Card(
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+              ),
+              modifier = Modifier.fillMaxWidth().testTag("schedule_30min_banner"),
+            ) {
+              Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(Icons.Filled.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "Jadwal Rutin 30 Menit/Hari • 2 Mapel (2 × 15 Menit)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  Text(
+                    text = if (scheduleDayFilter in 1..7) {
+                      "${dayLabel(scheduleDayFilter)}: $daySubjectCount mapel terjadwal. Ketuk ikon pensil atau + untuk mengubah jadwal kapan saja."
+                    } else {
+                      "Setiap hari Senin–Minggu terjadwal 2 mapel (total 30 menit). Dapat diubah/ditambah/dihapus kapan saja."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.9f),
+                  )
+                }
+              }
+            }
+          }
         }
 
         item {
@@ -405,44 +448,47 @@ fun AttendanceScheduleScreen(
               onClick = { onScheduleFilterChange(0, scheduleQuery) },
               label = { Text("Semua Hari") },
             )
-            (1..6).forEach { d ->
+            (1..7).forEach { d ->
               FilterChip(
                 selected = scheduleDayFilter == d,
                 onClick = { onScheduleFilterChange(d, scheduleQuery) },
                 label = { Text(dayLabel(d)) },
+                modifier = Modifier.testTag("schedule_day_chip_$d"),
               )
             }
           }
         }
 
         items(schedules, key = { it.id }) { item ->
-          Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(18.dp))
-              .clickable { onOpenSubjectInLearn(item.subject) }
-              .testTag("schedule_card_${item.id}"),
-          ) {
-            Row(
-              modifier = Modifier.padding(14.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
+          AnimatedEntranceItem {
+            Card(
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable { onOpenSubjectInLearn(item.subject) }
+                .testTag("schedule_card_${item.id}"),
             ) {
-              Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = AppBrandColors.KikiTeal)
-              Column(modifier = Modifier.weight(1f)) {
-                Text("${dayLabel(item.dayOfWeek)} • ${item.startTime}–${item.endTime}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text(item.subject, style = MaterialTheme.typography.titleMedium)
-                Text("${item.tutorModeLabel} • ${item.targetNote}", style = MaterialTheme.typography.bodyMedium)
+              Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = AppBrandColors.KikiTeal)
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("${dayLabel(item.dayOfWeek)} • ${item.startTime}–${item.endTime} (15 mnt)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                  Text(item.subject, style = MaterialTheme.typography.titleMedium)
+                  Text("${item.tutorModeLabel} • ${item.targetNote}", style = MaterialTheme.typography.bodyMedium)
+                }
+                IconButton(onClick = { editingSchedule = item }, modifier = Modifier.testTag("edit_schedule_${item.id}")) {
+                  Icon(Icons.Filled.Edit, contentDescription = "Ubah Jadwal")
+                }
+                IconButton(onClick = { onDeleteSchedule(item) }, modifier = Modifier.testTag("delete_schedule_${item.id}")) {
+                  Icon(Icons.Filled.Delete, contentDescription = "Hapus Jadwal", tint = MaterialTheme.colorScheme.error)
+                }
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Buka Materi", tint = MaterialTheme.colorScheme.primary)
               }
-              IconButton(onClick = { editingSchedule = item }) {
-                Icon(Icons.Filled.Edit, contentDescription = "Ubah Jadwal")
-              }
-              IconButton(onClick = { onDeleteSchedule(item) }) {
-                Icon(Icons.Filled.Delete, contentDescription = "Hapus Jadwal", tint = MaterialTheme.colorScheme.error)
-              }
-              Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Buka Materi", tint = MaterialTheme.colorScheme.primary)
             }
           }
         }
@@ -545,9 +591,10 @@ private fun StudyLogEditorDialog(
   onDismiss: () -> Unit,
 ) {
   val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
-  var studentName by remember { mutableStateOf(initial?.studentName ?: students.firstOrNull()?.fullName ?: "Bima Pratama") }
-  var studentId by remember { mutableStateOf(initial?.studentId ?: students.firstOrNull()?.id ?: 1L) }
-  var grade by remember { mutableIntStateOf(initial?.gradeLevel ?: defaultGrade) }
+  val lockedStudent = students.firstOrNull()
+  val studentName = initial?.studentName ?: lockedStudent?.fullName ?: ""
+  val studentId = initial?.studentId ?: lockedStudent?.id ?: 0L
+  val lockedGrade = defaultGrade
   var subject by remember { mutableStateOf(initial?.subject ?: SubjectCatalog.MATEMATIKA) }
   var duration by remember { mutableIntStateOf(initial?.durationMinutes ?: 30) }
   var dateIso by remember { mutableStateOf(initial?.dateIso ?: today) }
@@ -561,12 +608,25 @@ private fun StudyLogEditorDialog(
     title = { Text(if (initial == null) "Catat Sesi Les di Rumah" else "Ubah Catatan Belajar") },
     text = {
       Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          shape = RoundedCornerShape(10.dp),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text("${studentName.ifBlank { "Ananda" }} • Kelas $lockedGrade SD (Terkunci)", style = MaterialTheme.typography.labelLarge)
+          }
+        }
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           SubjectCatalog.ALL_SUBJECTS.forEach { subj ->
             FilterChip(selected = subject == subj, onClick = { subject = subj }, label = { Text(subj) })
           }
         }
-        OutlinedTextField(value = studentName, onValueChange = { studentName = it }, label = { Text("Nama Anak") }, singleLine = true)
         OutlinedTextField(value = dateIso, onValueChange = { dateIso = it }, label = { Text("Tanggal (YYYY-MM-DD)") }, singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           listOf(15, 25, 30, 45).forEach { m ->
@@ -589,7 +649,7 @@ private fun StudyLogEditorDialog(
               id = initial?.id ?: 0L,
               studentId = studentId,
               studentName = studentName.trim(),
-              gradeLevel = grade,
+              gradeLevel = lockedGrade,
               semester = defaultSemester.name,
               dateIso = dateIso.trim().ifBlank { today },
               subject = subject,
@@ -616,15 +676,29 @@ private fun ScheduleEditorDialog(
   var subject by remember { mutableStateOf(initial?.subject ?: SubjectCatalog.MATEMATIKA) }
   var day by remember { mutableIntStateOf(initial?.dayOfWeek ?: 1) }
   var startTime by remember { mutableStateOf(initial?.startTime ?: "16:00") }
-  var endTime by remember { mutableStateOf(initial?.endTime ?: "16:30") }
-  var tutorMode by remember { mutableStateOf(initial?.tutorModeLabel ?: "Les Privat Ringkasan & Latihan") }
-  var targetNote by remember { mutableStateOf(initial?.targetNote ?: "Bahas soal bersama Orang Tua") }
+  var endTime by remember { mutableStateOf(initial?.endTime ?: "16:15") }
+  var tutorMode by remember { mutableStateOf(initial?.tutorModeLabel ?: "Sesi 1 (15 Menit) • Rangkuman & Les") }
+  var targetNote by remember { mutableStateOf(initial?.targetNote ?: "15 menit per mapel (30 menit/hari)") }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(if (initial == null) "Tambah Jadwal Les Rumah" else "Ubah Jadwal Les") },
+    title = { Text(if (initial == null) "Tambah Jadwal Les (15 Menit)" else "Ubah Jadwal Les") },
     text = {
       Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          shape = RoundedCornerShape(10.dp),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text("Kelas $defaultGrade SD (${defaultSemester.shortLabel})", style = MaterialTheme.typography.labelLarge)
+          }
+        }
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           SubjectCatalog.ALL_SUBJECTS.forEach { subj ->
             FilterChip(selected = subject == subj, onClick = { subject = subj }, label = { Text(subj) })
@@ -632,9 +706,22 @@ private fun ScheduleEditorDialog(
         }
         Text("Hari:", style = MaterialTheme.typography.labelLarge)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          (1..6).forEach { d ->
+          (1..7).forEach { d ->
             FilterChip(selected = day == d, onClick = { day = d }, label = { Text(dayLabel(d)) })
           }
+        }
+        Text("Slot Cepat 15 Menit:", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          FilterChip(
+            selected = startTime == "16:00" && endTime == "16:15",
+            onClick = { startTime = "16:00"; endTime = "16:15" },
+            label = { Text("16:00–16:15") },
+          )
+          FilterChip(
+            selected = startTime == "16:15" && endTime == "16:30",
+            onClick = { startTime = "16:15"; endTime = "16:30" },
+            label = { Text("16:15–16:30") },
+          )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(value = startTime, onValueChange = { startTime = it }, label = { Text("Mulai") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -650,7 +737,7 @@ private fun ScheduleEditorDialog(
           onSave(
             ScheduleEntity(
               id = initial?.id ?: 0L,
-              gradeLevel = initial?.gradeLevel ?: defaultGrade,
+              gradeLevel = defaultGrade,
               semester = initial?.semester ?: defaultSemester.name,
               dayOfWeek = day,
               startTime = startTime.trim(),

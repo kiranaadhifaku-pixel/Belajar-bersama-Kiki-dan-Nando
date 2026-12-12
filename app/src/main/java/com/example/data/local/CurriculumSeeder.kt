@@ -1,195 +1,164 @@
 package com.example.data.local
 
 import com.example.data.local.seeder.MaterialsSeeder
-import com.example.data.local.seeder.QuestionsSeederPart1
-import com.example.data.local.seeder.QuestionsSeederPart2
-import com.example.data.local.seeder.QuestionsSeederPart3
-import com.example.security.CryptoManager
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.data.local.seeder.QuestionsGrade1Seeder
+import com.example.data.local.seeder.QuestionsGrade2Seeder
+import com.example.data.local.seeder.QuestionsGrade3Seeder
+import com.example.data.local.seeder.QuestionsGrade4Seeder
+import com.example.data.local.seeder.QuestionsGrade5Seeder
+import com.example.data.local.seeder.QuestionsGrade6Seeder
 
 object CurriculumSeeder {
 
-  fun buildInitialUsers(): List<UserEntity> {
-    fun makeUser(
-      username: String,
-      displayName: String,
-      role: UserRole,
-      pass: String,
-      question: String,
-      answer: String,
-      grade: Int,
-      linkedStudentId: Long?,
-    ): UserEntity {
-      val passSalt = CryptoManager.generateSalt()
-      val recSalt = CryptoManager.generateSalt()
-      return UserEntity(
-        username = username,
-        displayName = displayName,
-        role = role.name,
-        passwordHash = CryptoManager.hashPassword(pass, passSalt),
-        passwordSalt = passSalt,
-        recoveryQuestion = question,
-        recoveryAnswerHash = CryptoManager.hashPassword(answer.lowercase().trim(), recSalt),
-        recoverySalt = recSalt,
-        gradeLevel = grade,
-        linkedStudentId = linkedStudentId,
-      )
-    }
+  // Tidak ada akun/anak virtual bawaan. Hanya akun & anak yang mendaftar langsung yang tampil.
+  fun buildInitialUsers(): List<UserEntity> = emptyList()
 
-    return listOf(
-      makeUser(
-        username = "anak1",
-        displayName = "Bima Pratama",
-        role = UserRole.ANAK,
-        pass = "kiki123",
-        question = "Apa nama maskot burung hantu pintar di aplikasi ini?",
-        answer = "kiki",
-        grade = 4,
-        linkedStudentId = 1L,
-      ),
-      makeUser(
-        username = "ortu1",
-        displayName = "Ayah & Ibu Bima",
-        role = UserRole.ORANG_TUA,
-        pass = "ortu123",
-        question = "Bulan lahir ananda Bima?",
-        answer = "agustus",
-        grade = 4,
-        linkedStudentId = 1L,
-      ),
-    )
-  }
-
-  fun buildInitialStudents(): List<StudentEntity> {
-    fun s(
-      id: Long,
-      name: String,
-      grade: Int,
-      gender: String,
-      parent: String,
-      phone: String,
-      notes: String,
-      targetMin: Int,
-      motivation: String,
-      points: Int,
-      streak: Int,
-    ) = StudentEntity(
-      id = id,
-      fullName = name,
-      gradeLevel = grade,
-      gender = gender,
-      parentNameEncrypted = CryptoManager.encrypt(parent),
-      parentContactEncrypted = CryptoManager.encrypt(phone),
-      notesEncrypted = CryptoManager.encrypt(notes),
-      dailyTargetMinutes = targetMin,
-      motivationNote = motivation,
-      totalPoints = points,
-      currentStreak = streak,
-      isSynced = true,
-    )
-
-    return listOf(
-      s(
-        1,
-        "Bima Pratama",
-        4,
-        "L",
-        "Bapak Hendra & Ibu Sari",
-        "08123456001",
-        "Fokus les tambahan di rumah: Pecahan Matematika & Fotosintesis IPAS",
-        30,
-        "Semangat terus ya Bima sayang! Ayah dan Ibu bangga dengan usahamu setiap hari!",
-        380,
-        6,
-      ),
-      s(
-        2,
-        "Aisyah Putri",
-        2,
-        "P",
-        "Bapak Hendra & Ibu Sari",
-        "08123456001",
-        "Sedang berlatih perkalian dasar dan Bahasa Inggris kosakata harian",
-        25,
-        "Ayo Aisyah, pelan-pelan membaca bersama Kiki & Nando pasti makin lancar!",
-        260,
-        4,
-      ),
-    )
-  }
+  fun buildInitialStudents(): List<StudentEntity> = emptyList()
 
   fun buildInitialMaterials(): List<LearningMaterialEntity> = MaterialsSeeder.buildAll()
 
   fun buildInitialQuestions(materials: List<LearningMaterialEntity>): List<QuizQuestionEntity> =
-    QuestionsSeederPart1.build(materials) +
-      QuestionsSeederPart2.build(materials) +
-      QuestionsSeederPart3.build(materials)
+    QuestionsGrade1Seeder.build(materials) +
+      QuestionsGrade2Seeder.build(materials) +
+      QuestionsGrade3Seeder.build(materials) +
+      QuestionsGrade4Seeder.build(materials) +
+      QuestionsGrade5Seeder.build(materials) +
+      QuestionsGrade6Seeder.build(materials)
 
+  // Jadwal belajar 30 menit setiap hari (2 mapel/hari @ 15 menit), bisa diedit kapan saja
   fun buildInitialSchedules(materials: List<LearningMaterialEntity>): List<ScheduleEntity> {
     val list = mutableListOf<ScheduleEntity>()
-    fun matId(subject: String): Long? = materials.firstOrNull { it.subject == subject }?.id
+
+    data class SlotSpec(
+      val day: Int,
+      val start1: String,
+      val end1: String,
+      val subj1: String,
+      val mode1: String,
+      val note1: String,
+      val start2: String,
+      val end2: String,
+      val subj2: String,
+      val mode2: String,
+      val note2: String,
+    )
+
+    val dailyTemplate = listOf(
+      SlotSpec(
+        day = 1,
+        start1 = "16:00", end1 = "16:15", subj1 = SubjectCatalog.MATEMATIKA,
+        mode1 = "Les 15 Mnt: Ringkasan & Hitung", note1 = "Pahami rumus inti & 5 soal latihan",
+        start2 = "16:15", end2 = "16:30", subj2 = SubjectCatalog.BAHASA_INDONESIA,
+        mode2 = "Les 15 Mnt: Baca & Ide Pokok", note2 = "Simak rangkuman audio & ringkas isi",
+      ),
+      SlotSpec(
+        day = 2,
+        start1 = "16:00", end1 = "16:15", subj1 = SubjectCatalog.IPAS,
+        mode1 = "Les 15 Mnt: Eksplorasi Sains", note1 = "Pelajari konsep alam & contoh nyata",
+        start2 = "16:15", end2 = "16:30", subj2 = SubjectCatalog.BAHASA_INGGRIS,
+        mode2 = "Les 15 Mnt: Kosakata & Kalimat", note2 = "Ucapkan kosakata bersama orang tua",
+      ),
+      SlotSpec(
+        day = 3,
+        start1 = "16:00", end1 = "16:15", subj1 = SubjectCatalog.PANCASILA,
+        mode1 = "Les 15 Mnt: Sikap & Nilai", note1 = "Diskusi penerapan sila di rumah",
+        start2 = "16:15", end2 = "16:30", subj2 = SubjectCatalog.BAHASA_JAWA,
+        mode2 = "Les 15 Mnt: Basa & Unggah-Ungguh", note2 = "Latih tuturan krama alus di rumah",
+      ),
+      SlotSpec(
+        day = 4,
+        start1 = "16:00", end1 = "16:15", subj1 = SubjectCatalog.AGAMA,
+        mode1 = "Les 15 Mnt: Akhlak & Budi Pekerti", note1 = "Refleksi kebaikan & doa harian",
+        start2 = "16:15", end2 = "16:30", subj2 = SubjectCatalog.MATEMATIKA,
+        mode2 = "Les 15 Mnt: Penguatan Soal", note2 = "Kerjakan kuis cepat 10–25 soal",
+      ),
+      SlotSpec(
+        day = 5,
+        start1 = "16:00", end1 = "16:15", subj1 = SubjectCatalog.BAHASA_INDONESIA,
+        mode1 = "Les 15 Mnt: Kosakata & Cerita", note1 = "Uji pemahaman lewat latihan soal",
+        start2 = "16:15", end2 = "16:30", subj2 = SubjectCatalog.IPAS,
+        mode2 = "Les 15 Mnt: Review Kuis IPAS", note2 = "Catat poin penting di rangkuman",
+      ),
+      SlotSpec(
+        day = 6,
+        start1 = "08:30", end1 = "08:45", subj1 = SubjectCatalog.PJOK,
+        mode1 = "Les 15 Mnt: Pemanasan & Sehat", note1 = "Gerak kebugaran ringan di halaman",
+        start2 = "08:45", end2 = "09:00", subj2 = SubjectCatalog.SENI_RUPA,
+        mode2 = "Les 15 Mnt: Karya & Warna", note2 = "Sketsa kreatif atau kriya santai",
+      ),
+      SlotSpec(
+        day = 7,
+        start1 = "08:30", end1 = "08:45", subj1 = SubjectCatalog.BAHASA_INGGRIS,
+        mode1 = "Les 15 Mnt: Review Mingguan", note1 = "Ulang kosakata & kuis akhir pekan",
+        start2 = "08:45", end2 = "09:00", subj2 = SubjectCatalog.PANCASILA,
+        mode2 = "Les 15 Mnt: Evaluasi Orang Tua", note2 = "Tinjau raport virtual & beri semangat",
+      ),
+    )
 
     for (grade in 1..6) {
       for (sem in SemesterType.entries) {
-        list.add(ScheduleEntity(gradeLevel = grade, semester = sem.name, dayOfWeek = 1, startTime = "16:00", endTime = "16:30", subject = SubjectCatalog.MATEMATIKA, tutorModeLabel = "Les Privat Ringkasan & Latihan", targetNote = "Bahas contoh soal langkah demi langkah", materialId = matId(SubjectCatalog.MATEMATIKA)))
-        list.add(ScheduleEntity(gradeLevel = grade, semester = sem.name, dayOfWeek = 1, startTime = "16:40", endTime = "17:05", subject = SubjectCatalog.BAHASA_INDONESIA, tutorModeLabel = "Menyusun Ringkasan Materi", targetNote = "Cari ide pokok & baca nyaring", materialId = matId(SubjectCatalog.BAHASA_INDONESIA)))
-        list.add(ScheduleEntity(gradeLevel = grade, semester = sem.name, dayOfWeek = 2, startTime = "16:00", endTime = "16:30", subject = SubjectCatalog.IPAS, tutorModeLabel = "Eksplorasi Audio Kiki & Nando", targetNote = "Simak audio narasi & poin penting", materialId = matId(SubjectCatalog.IPAS)))
-        list.add(ScheduleEntity(gradeLevel = grade, semester = sem.name, dayOfWeek = 3, startTime = "16:00", endTime = "16:30", subject = SubjectCatalog.BAHASA_INGGRIS, tutorModeLabel = "Latihan Kosakata & Kalimat", targetNote = "Praktik dialog ringan dengan Orang Tua", materialId = matId(SubjectCatalog.BAHASA_INGGRIS)))
-        list.add(ScheduleEntity(gradeLevel = grade, semester = sem.name, dayOfWeek = 4, startTime = "16:00", endTime = "16:30", subject = SubjectCatalog.PANCASILA, tutorModeLabel = "Diskusi Nilai & Budi Pekerti", targetNote = "Cerita penerapan di rumah", materialId = matId(SubjectCatalog.PANCASILA)))
-        list.add(ScheduleEntity(gradeLevel = grade, semester = sem.name, dayOfWeek = 4, startTime = "16:40", endTime = "17:05", subject = SubjectCatalog.AGAMA, tutorModeLabel = "Pembiasaan Akhlak Mulia", targetNote = "Refleksi kebaikan hari ini", materialId = matId(SubjectCatalog.AGAMA)))
-        list.add(ScheduleEntity(gradeLevel = grade, semester = sem.name, dayOfWeek = 5, startTime = "16:00", endTime = "16:30", subject = SubjectCatalog.BAHASA_JAWA, tutorModeLabel = "Latihan Unggah-Ungguh & Aksara", targetNote = "Ucapkan krama halus bersama keluarga", materialId = matId(SubjectCatalog.BAHASA_JAWA)))
-        list.add(ScheduleEntity(gradeLevel = grade, semester = sem.name, dayOfWeek = 6, startTime = "09:00", endTime = "09:30", subject = SubjectCatalog.PJOK, tutorModeLabel = "Gerak Sehat & Pemanasan", targetNote = "Olahraga ringan di halaman rumah", materialId = matId(SubjectCatalog.PJOK)))
-        list.add(ScheduleEntity(gradeLevel = grade, semester = sem.name, dayOfWeek = 6, startTime = "09:40", endTime = "10:15", subject = SubjectCatalog.SENI_RUPA, tutorModeLabel = "Karya Kreatif Akhir Pekan", targetNote = "Menggambar warna primer/kolase", materialId = matId(SubjectCatalog.SENI_RUPA)))
+        fun matId(subject: String): Long? =
+          materials.firstOrNull {
+            it.gradeLevel == grade && it.semester == sem.name && it.subject == subject
+          }?.id ?: materials.firstOrNull { it.gradeLevel == grade && it.subject == subject }?.id
+
+        dailyTemplate.forEach { slot ->
+          list.add(
+            ScheduleEntity(
+              gradeLevel = grade,
+              semester = sem.name,
+              dayOfWeek = slot.day,
+              startTime = slot.start1,
+              endTime = slot.end1,
+              subject = slot.subj1,
+              tutorModeLabel = slot.mode1,
+              targetNote = slot.note1,
+              materialId = matId(slot.subj1),
+            )
+          )
+          list.add(
+            ScheduleEntity(
+              gradeLevel = grade,
+              semester = sem.name,
+              dayOfWeek = slot.day,
+              startTime = slot.start2,
+              endTime = slot.end2,
+              subject = slot.subj2,
+              tutorModeLabel = slot.mode2,
+              targetNote = slot.note2,
+              materialId = matId(slot.subj2),
+            )
+          )
+        }
       }
     }
     return list
   }
 
   fun buildInitialBadges(): List<BadgeEntity> = listOf(
-    BadgeEntity(code = "FIRST_STEP", title = "Sahabat Les Kiki & Nando", description = "Memulai belajar tambahan di rumah bersama orang tua", pointsRequired = 0, iconType = "HEART", isUnlocked = true, unlockedAt = System.currentTimeMillis()),
-    BadgeEntity(code = "STAR_100", title = "Bintang Semangat", description = "Mengumpulkan 100 poin latihan di rumah", pointsRequired = 100, iconType = "STAR", isUnlocked = true, unlockedAt = System.currentTimeMillis()),
-    BadgeEntity(code = "BOOK_300", title = "Pembaca Tekun", description = "Mengumpulkan 300 poin dan menyimak narasi audio", pointsRequired = 300, iconType = "BOOK", isUnlocked = true, unlockedAt = System.currentTimeMillis()),
+    BadgeEntity(code = "FIRST_STEP", title = "Sahabat Les Kiki & Nando", description = "Memulai belajar tambahan di rumah bersama orang tua", pointsRequired = 0, iconType = "HEART", isUnlocked = false),
+    BadgeEntity(code = "STAR_100", title = "Bintang Semangat", description = "Mengumpulkan 100 poin latihan di rumah", pointsRequired = 100, iconType = "STAR", isUnlocked = false),
+    BadgeEntity(code = "BOOK_300", title = "Pembaca Tekun", description = "Mengumpulkan 300 poin dan menyimak narasi audio", pointsRequired = 300, iconType = "BOOK", isUnlocked = false),
     BadgeEntity(code = "HONEST_SHIELD", title = "Anak Jujur & Fokus", description = "Menyelesaikan simulasi ujian tanpa pindah tab", pointsRequired = 400, iconType = "SHIELD", isUnlocked = false),
     BadgeEntity(code = "TROPHY_600", title = "Juara Rumah Tangguh", description = "Meraih 600 poin dan raport virtual gemilang", pointsRequired = 600, iconType = "TROPHY", isUnlocked = false),
   )
 
-  fun buildInitialStudyLogs(): List<StudyLogEntity> {
-    val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-    return listOf(
-      StudyLogEntity(studentId = 1, studentName = "Bima Pratama", gradeLevel = 4, semester = SemesterType.GANJIL.name, dateIso = today, subject = SubjectCatalog.IPAS, durationMinutes = 25, status = StudyStatus.SELESAI.name, note = "Menyimak rangkuman fotosintesis & kuis", parentFeedback = "Hebat nak! Penjelasanmu tadi sudah jelas.", isSynced = true),
-      StudyLogEntity(studentId = 1, studentName = "Bima Pratama", gradeLevel = 4, semester = SemesterType.GANJIL.name, dateIso = today, subject = SubjectCatalog.MATEMATIKA, durationMinutes = 30, status = StudyStatus.SELESAI.name, note = "Latihan pecahan senilai & KPK", parentFeedback = "Teruskan latihan 10 menit tiap sore ya!", isSynced = true),
-      StudyLogEntity(studentId = 1, studentName = "Bima Pratama", gradeLevel = 4, semester = SemesterType.GANJIL.name, dateIso = today, subject = SubjectCatalog.BAHASA_INGGRIS, durationMinutes = 20, status = StudyStatus.BERJALAN.name, note = "Menghafal kosakata kegiatan sehari-hari", parentFeedback = "", isSynced = true),
-    )
-  }
+  fun buildInitialStudyLogs(): List<StudyLogEntity> = emptyList()
 
-  fun buildInitialResults(): List<ExamResultEntity> = listOf(
-    ExamResultEntity(studentId = 1, studentName = "Bima Pratama", gradeLevel = 4, semester = SemesterType.GANJIL.name, subject = SubjectCatalog.IPAS, materialId = null, modeLabel = "Latihan Soal", score = 92, correctCount = 23, totalQuestions = 25, tabSwitchCount = 0, isAnswerLocked = true, earnedPoints = 80, isSynced = true),
-    ExamResultEntity(studentId = 1, studentName = "Bima Pratama", gradeLevel = 4, semester = SemesterType.GANJIL.name, subject = SubjectCatalog.MATEMATIKA, materialId = null, modeLabel = "Persiapan Ujian", score = 88, correctCount = 22, totalQuestions = 25, tabSwitchCount = 0, isAnswerLocked = true, earnedPoints = 75, isSynced = true),
-    ExamResultEntity(studentId = 1, studentName = "Bima Pratama", gradeLevel = 4, semester = SemesterType.GANJIL.name, subject = SubjectCatalog.BAHASA_INDONESIA, materialId = null, modeLabel = "Latihan Soal", score = 96, correctCount = 24, totalQuestions = 25, tabSwitchCount = 0, isAnswerLocked = true, earnedPoints = 85, isSynced = true),
-    ExamResultEntity(studentId = 1, studentName = "Bima Pratama", gradeLevel = 4, semester = SemesterType.GANJIL.name, subject = SubjectCatalog.BAHASA_INGGRIS, materialId = null, modeLabel = "Latihan Soal", score = 84, correctCount = 21, totalQuestions = 25, tabSwitchCount = 0, isAnswerLocked = true, earnedPoints = 65, isSynced = true),
-    ExamResultEntity(studentId = 1, studentName = "Bima Pratama", gradeLevel = 4, semester = SemesterType.GANJIL.name, subject = SubjectCatalog.PANCASILA, materialId = null, modeLabel = "Latihan Soal", score = 92, correctCount = 23, totalQuestions = 25, tabSwitchCount = 0, isAnswerLocked = true, earnedPoints = 70, isSynced = true),
-  )
+  fun buildInitialResults(): List<ExamResultEntity> = emptyList()
 
   fun buildInitialNotifications(): List<NotificationEntity> = listOf(
     NotificationEntity(
-      title = "Selamat Belajar di Rumah bersama Kiki & Nando!",
-      message = "Tersedia 9 mata pelajaran lengkap dengan 25 soal tiap pelajaran (225 soal), rangkuman les privat, dan raport virtual!",
+      title = "Selamat Datang di Les Rumah Kiki & Nando!",
+      message = "Tersedia 108 rangkuman lengkap Kelas 1–6 (Ganjil & Genap) serta 25 soal tiap mapel sesuai kelasmu.",
       category = "MOTIVASI",
       targetRole = "ALL",
     ),
     NotificationEntity(
-      title = "Pesan Penyemangat dari Ayah & Ibu",
-      message = "Semangat terus ya Bima sayang! Belajar sedikit demi sedikit setiap hari membuatmu makin pintar!",
+      title = "Jadwal Belajar 30 Menit Setiap Hari",
+      message = "Setiap hari sudah disiapkan 2 mata pelajaran (15 + 15 menit) dan dapat kamu edit kapan saja sesuai kebutuhan.",
       category = "MOTIVASI",
-      targetRole = "ANAK",
-    ),
-    NotificationEntity(
-      title = "Update Progres Real-Time Bima: Nilai IPAS 92",
-      message = "Ananda Bima menyelesaikan latihan IPAS dengan 23/25 jawaban benar dan 0 pindah tab.",
-      category = "UJIAN",
-      targetRole = "ORANG_TUA",
+      targetRole = "ALL",
     ),
   )
 }

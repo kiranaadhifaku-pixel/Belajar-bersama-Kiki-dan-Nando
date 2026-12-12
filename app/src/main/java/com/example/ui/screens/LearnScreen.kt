@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Stop
@@ -48,7 +49,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +65,7 @@ import com.example.data.local.LearningMaterialEntity
 import com.example.data.local.SemesterType
 import com.example.data.local.SubjectCatalog
 import com.example.ui.components.AnimatedAudioBars
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.GradeAndSemesterSelector
 import com.example.ui.components.PointsBadgePill
 import com.example.ui.components.SearchInputBar
@@ -74,7 +75,6 @@ import com.example.ui.components.subjectVisual
 fun LearnScreen(
   selectedGrade: Int,
   selectedSemester: SemesterType,
-  allGradesScope: Boolean,
   allSemestersScope: Boolean,
   subjectFilter: String,
   searchQuery: String,
@@ -83,7 +83,7 @@ fun LearnScreen(
   activeMaterialId: Long?,
   speechRate: Float,
   onGradeSemesterChange: (Int, SemesterType) -> Unit,
-  onScopeChange: (Boolean, Boolean) -> Unit,
+  onSemesterScopeChange: (Boolean) -> Unit,
   onFilterChange: (String, String) -> Unit,
   onToggleAudio: (LearningMaterialEntity) -> Unit,
   onStopAudio: () -> Unit,
@@ -122,7 +122,7 @@ fun LearnScreen(
       item {
         Text("Les Privat & Ringkasan Materi", style = MaterialTheme.typography.headlineSmall)
         Text(
-          "Rangkuman lengkap mudah dimengerti seperti belajar di sekolah, audio narasi & susun ringkasan sendiri untuk 9 mapel.",
+          "Rangkuman lengkap Kelas $selectedGrade SD (Semester Ganjil & Genap) untuk 9 mata pelajaran, dilengkapi audio narasi.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -134,28 +134,27 @@ fun LearnScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           FilterChip(
-            selected = allGradesScope && allSemestersScope,
-            onClick = { onScopeChange(true, true) },
-            label = { Text("Semua Kelas & Semester") },
+            selected = allSemestersScope,
+            onClick = { onSemesterScopeChange(true) },
+            label = { Text("Semua Semester (Kls $selectedGrade)") },
             modifier = Modifier.testTag("learn_scope_all"),
           )
           FilterChip(
-            selected = !allGradesScope || !allSemestersScope,
-            onClick = { onScopeChange(false, false) },
-            label = { Text("Filter K$selectedGrade ${selectedSemester.shortLabel}") },
+            selected = !allSemestersScope,
+            onClick = { onSemesterScopeChange(false) },
+            label = { Text("Filter Kls $selectedGrade ${selectedSemester.shortLabel}") },
             modifier = Modifier.testTag("learn_scope_filtered"),
           )
         }
       }
 
-      if (!allGradesScope || !allSemestersScope) {
-        item {
-          GradeAndSemesterSelector(
-            selectedGrade = selectedGrade,
-            selectedSemester = selectedSemester,
-            onSelect = onGradeSemesterChange,
-          )
-        }
+      item {
+        GradeAndSemesterSelector(
+          selectedGrade = selectedGrade,
+          selectedSemester = selectedSemester,
+          onSelect = onGradeSemesterChange,
+          isGradeLocked = true,
+        )
       }
 
       item {
@@ -207,6 +206,7 @@ fun LearnScreen(
         }
       } else {
         items(materials, key = { it.id }) { mat ->
+          AnimatedEntranceItem {
           val (icon, tint) = subjectVisual(mat.subject)
           val thisSpeaking = isSpeaking && activeMaterialId == mat.id
           Card(
@@ -301,6 +301,7 @@ fun LearnScreen(
                 }
               }
             }
+          }
           }
         }
       }
@@ -537,7 +538,7 @@ private fun MaterialEditorDialog(
 ) {
   var title by remember { mutableStateOf(initial?.title ?: "") }
   var subject by remember { mutableStateOf(initial?.subject ?: SubjectCatalog.MATEMATIKA) }
-  var grade by remember { mutableIntStateOf(initial?.gradeLevel ?: defaultGrade) }
+  val lockedGrade = defaultGrade
   var semester by remember {
     mutableStateOf(
       initial?.semester?.let { runCatching { SemesterType.valueOf(it) }.getOrNull() } ?: defaultSemester
@@ -568,9 +569,18 @@ private fun MaterialEditorDialog(
             FilterChip(selected = semester == s, onClick = { semester = s }, label = { Text(s.shortLabel) })
           }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          (1..6).forEach { g ->
-            FilterChip(selected = grade == g, onClick = { grade = g }, label = { Text("K$g") })
+        Surface(
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          shape = RoundedCornerShape(10.dp),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text("Kelas $lockedGrade SD (Terkunci)", style = MaterialTheme.typography.labelLarge)
           }
         }
         OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text("Isi Ringkasan Materi (Mudah Dimengerti)") }, minLines = 3)
@@ -588,7 +598,7 @@ private fun MaterialEditorDialog(
                 id = initial?.id ?: 0L,
                 title = title.trim(),
                 subject = subject,
-                gradeLevel = grade,
+                gradeLevel = lockedGrade,
                 semester = semester.name,
                 chapterNumber = initial?.chapterNumber ?: 1,
                 summaryText = summary.trim(),

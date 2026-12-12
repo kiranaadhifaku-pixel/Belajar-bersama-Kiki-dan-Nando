@@ -16,46 +16,60 @@ import java.io.ByteArrayOutputStream
 class ExampleUnitTest {
 
   @Test
-  fun rolesAndProfiles_haveNoTeacherRoleAndHaveHomeAccountsOnly() {
+  fun rolesAndInitialData_haveNoTeacherRoleAndNoVirtualProfiles() {
     val roles = UserRole.entries.map { it.name }
     assertEquals(listOf("ANAK", "ORANG_TUA"), roles)
-    val users = CurriculumSeeder.buildInitialUsers()
-    assertTrue(users.none { it.role.equals("GURU", ignoreCase = true) })
-    assertTrue(users.any { it.role == UserRole.ANAK.name })
-    assertTrue(users.any { it.role == UserRole.ORANG_TUA.name })
+    assertTrue(CurriculumSeeder.buildInitialUsers().isEmpty())
+    assertTrue(CurriculumSeeder.buildInitialStudents().isEmpty())
+    assertTrue(CurriculumSeeder.buildInitialResults().isEmpty())
+    assertTrue(CurriculumSeeder.buildInitialStudyLogs().isEmpty())
+    assertTrue(CurriculumSeeder.buildInitialBadges().none { it.isUnlocked })
   }
 
   @Test
-  fun curriculumSeeder_has25QuestionsForEachOf9SubjectsAndExpandedSummaries() {
+  fun curriculumSeeder_has108Summaries1350PerGradeQuestionsAnd30MinDailySchedules() {
     val materials = CurriculumSeeder.buildInitialMaterials()
     val questions = CurriculumSeeder.buildInitialQuestions(materials)
     val schedules = CurriculumSeeder.buildInitialSchedules(materials)
 
     assertEquals(9, SubjectCatalog.ALL_SUBJECTS.size)
-    assertEquals(225, questions.size)
-
-    for (subject in SubjectCatalog.ALL_SUBJECTS) {
-      val subjMaterials = materials.filter { it.subject == subject }
-      assertTrue("Missing material for $subject", subjMaterials.isNotEmpty())
-      assertTrue(
-        "Summary too short for $subject",
-        subjMaterials.all { it.summaryText.length >= 250 },
-      )
-
-      val subjQuestions = questions.filter { it.subject == subject }
-      assertEquals("Subject $subject must have 25 questions", 25, subjQuestions.size)
-      assertTrue(subjQuestions.all { it.correctOptionIndex in 0..3 })
-      assertTrue(subjQuestions.all { it.curriculumExplanation.isNotBlank() })
-    }
+    // 6 grades x 2 semesters x 9 subjects = 108 complete summaries
+    assertEquals(108, materials.size)
+    // 6 grades x 9 subjects x 25 questions = 1350 questions
+    assertEquals(1350, questions.size)
 
     for (grade in 1..6) {
       for (sem in SemesterType.entries) {
-        assertTrue(
-          "Missing schedules for grade $grade $sem",
-          schedules.any { it.gradeLevel == grade && it.semester == sem.name },
-        )
+        for (subject in SubjectCatalog.ALL_SUBJECTS) {
+          val mat = materials.filter {
+            it.gradeLevel == grade && it.semester == sem.name && it.subject == subject
+          }
+          assertEquals("Expected 1 material for Grade $grade ${sem.name} $subject", 1, mat.size)
+          assertTrue(
+            "Summary too short for Grade $grade ${sem.name} $subject",
+            mat.first().summaryText.length >= 250,
+          )
+        }
+
+        // 7 days (Senin..Minggu) x 2 subjects/day = 14 entries per grade+semester
+        val gradeSemSchedules = schedules.filter { it.gradeLevel == grade && it.semester == sem.name }
+        assertEquals(14, gradeSemSchedules.size)
+        for (day in 1..7) {
+          val dayEntries = gradeSemSchedules.filter { it.dayOfWeek == day }
+          assertEquals("Day $day Grade $grade ${sem.name} must have 2 subjects", 2, dayEntries.size)
+        }
+      }
+
+      for (subject in SubjectCatalog.ALL_SUBJECTS) {
+        val gradeSubjQuestions = questions.filter { it.gradeLevel == grade && it.subject == subject }
+        assertEquals("Grade $grade $subject must have 25 questions", 25, gradeSubjQuestions.size)
+        assertEquals(13, gradeSubjQuestions.count { it.semester == SemesterType.GANJIL.name })
+        assertEquals(12, gradeSubjQuestions.count { it.semester == SemesterType.GENAP.name })
+        assertTrue(gradeSubjQuestions.all { it.correctOptionIndex in 0..3 })
+        assertTrue(gradeSubjQuestions.all { it.curriculumExplanation.isNotBlank() })
       }
     }
+
     assertFalse(SubjectCatalog.MOTIVATION_QUOTES.isEmpty())
   }
 

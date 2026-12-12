@@ -34,6 +34,8 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
     db.seedIfEmpty()
   }
 
+  fun observeRegisteredUsers(): Flow<List<UserEntity>> = db.userDao().observeAllUsers()
+
   // --- Auth & Password Recovery ---
   suspend fun login(username: String, password: String, role: UserRole): Result<UserEntity> {
     val cleanUser = username.trim().lowercase()
@@ -41,7 +43,7 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
       return Result.failure(IllegalArgumentException("Nama pengguna dan kata sandi wajib diisi."))
     }
     val user = db.userDao().findByUsernameAndRole(cleanUser, role.name)
-      ?: return Result.failure(IllegalArgumentException("Akun '${cleanUser}' untuk peran ${role.label} tidak ditemukan."))
+      ?: return Result.failure(IllegalArgumentException("Akun '${cleanUser}' untuk peran ${role.label} belum terdaftar."))
 
     val valid = CryptoManager.verifyPassword(password, user.passwordSalt, user.passwordHash)
     return if (valid) {
@@ -59,29 +61,96 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
     recoveryQuestion: String,
     recoveryAnswer: String,
     gradeLevel: Int,
+    existingChildId: Long? = null,
+    childNameInput: String = "",
+    gender: String = "L",
   ): Result<UserEntity> {
     val cleanUser = username.trim().lowercase()
     if (cleanUser.length < 3) return Result.failure(IllegalArgumentException("Username minimal 3 karakter."))
+    if (displayName.trim().length < 2) return Result.failure(IllegalArgumentException("Nama lengkap wajib diisi."))
     if (password.length < 5) return Result.failure(IllegalArgumentException("Kata sandi minimal 5 karakter."))
     if (recoveryAnswer.isBlank()) return Result.failure(IllegalArgumentException("Jawaban pemulihan sandi wajib diisi."))
     if (db.userDao().findByUsername(cleanUser) != null) {
       return Result.failure(IllegalArgumentException("Username '$cleanUser' sudah digunakan."))
     }
+
+    val safeGrade = gradeLevel.coerceIn(1, 6)
+    val linkedId: Long
+    val lockedGrade: Int
+
+    if (role == UserRole.ANAK) {
+      val student = StudentEntity(
+        fullName = displayName.trim(),
+        gradeLevel = safeGrade,
+        gender = gender,
+        parentNameEncrypted = CryptoManager.encrypt("Orang Tua"),
+        parentContactEncrypted = CryptoManager.encrypt("-"),
+        notesEncrypted = CryptoManager.encrypt("Target les rutin 30 menit per hari (2 mapel/hari)."),
+        dailyTargetMinutes = 30,
+        motivationNote = "Semangat belajar 30 menit setiap hari bersama Kiki & Nando, ${displayName.trim()}!",
+        totalPoints = 0,
+        currentStreak = 1,
+        isSynced = false,
+      )
+      linkedId = db.studentDao().insert(student)
+      lockedGrade = safeGrade
+    } else {
+      val existingChild = existingChildId?.let { db.studentDao().getById(it) }
+      if (existingChild != null) {
+        linkedId = existingChild.id
+        lockedGrade = existingChild.gradeLevel
+        db.studentDao().update(
+          existingChild.copy(
+            parentNameEncrypted = CryptoManager.encrypt(displayName.trim()),
+            updatedAt = System.currentTimeMillis(),
+            isSynced = false,
+          )
+        )
+      } else {
+        val cleanChildName = childNameInput.trim()
+        if (cleanChildName.length < 2) {
+          return Result.failure(IllegalArgumentException("Masukkan nama ananda atau pilih anak yang sudah terdaftar."))
+        }
+        val newChild = StudentEntity(
+          fullName = cleanChildName,
+          gradeLevel = safeGrade,
+          gender = gender,
+          parentNameEncrypted = CryptoManager.encrypt(displayName.trim()),
+          parentContactEncrypted = CryptoManager.encrypt("-"),
+          notesEncrypted = CryptoManager.encrypt("Dipantau oleh ${displayName.trim()} (30 menit/hari)."),
+          dailyTargetMinutes = 30,
+          motivationNote = "Ayah & Ibu bangga melihat $cleanChildName semangat belajar tiap hari!",
+          totalPoints = 0,
+          currentStreak = 1,
+          isSynced = false,
+        )
+        linkedId = db.studentDao().insert(newChild)
+        lockedGrade = safeGrade
+      }
+    }
+
     val passSalt = CryptoManager.generateSalt()
     val recSalt = CryptoManager.generateSalt()
     val entity = UserEntity(
       username = cleanUser,
-      displayName = displayName.trim().ifBlank { cleanUser },
+      displayName = displayName.trim(),
       role = role.name,
       passwordHash = CryptoManager.hashPassword(password, passSalt),
       passwordSalt = passSalt,
       recoveryQuestion = recoveryQuestion.trim().ifBlank { "Apa nama maskot di aplikasi ini?" },
       recoveryAnswerHash = CryptoManager.hashPassword(recoveryAnswer.trim().lowercase(), recSalt),
       recoverySalt = recSalt,
-      gradeLevel = gradeLevel.coerceIn(1, 6),
-      linkedStudentId = 1L,
+      gradeLevel = lockedGrade,
+      linkedStudentId = linkedId,
     )
     val id = db.userDao().insert(entity)
+
+    // Unlock starter badge upon real user registration
+    val starterBadge = db.badgeDao().getAllOnce().firstOrNull { it.code == "FIRST_STEP" && !it.isUnlocked }
+    if (starterBadge != null) {
+      db.badgeDao().update(starterBadge.copy(isUnlocked = true, unlockedAt = System.currentTimeMillis()))
+    }
+
     return Result.success(entity.copy(id = id))
   }
 
@@ -122,12 +191,21 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
 
   suspend fun getUserById(id: Long): UserEntity? = db.userDao().getById(id)
 
-  // --- Child Profiles (No Student IDs/NISN, Encrypted Family PII) ---
+  // --- Child Profiles (Strictly Locked to Logged-In User's Child Profile) ---
   fun observeStudents(grade: Int, query: String): Flow<List<StudentDecrypted>> {
     return db.studentDao().observeStudents(grade, query).map { list ->
       list.map { decryptStudent(it) }
     }
   }
+
+  fun observeStudentLocked(studentId: Long): Flow<List<StudentDecrypted>> {
+    return db.studentDao().observeStudentById(studentId).map { list ->
+      list.map { decryptStudent(it) }
+    }
+  }
+
+  suspend fun getStudentByIdDecrypted(studentId: Long): StudentDecrypted? =
+    db.studentDao().getById(studentId)?.let { decryptStudent(it) }
 
   suspend fun getAllStudentsDecrypted(): List<StudentDecrypted> =
     db.studentDao().getAllOnce().map { decryptStudent(it) }
@@ -161,18 +239,20 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
     totalPoints: Int = 0,
     currentStreak: Int = 1,
   ) {
+    val existing = if (id > 0L) db.studentDao().getById(id) else null
+    val lockedGrade = existing?.gradeLevel ?: gradeLevel.coerceIn(1, 6)
     val entity = StudentEntity(
       id = id,
       fullName = fullName.trim(),
-      gradeLevel = gradeLevel.coerceIn(1, 6),
+      gradeLevel = lockedGrade,
       gender = gender,
       parentNameEncrypted = CryptoManager.encrypt(parentName.trim()),
       parentContactEncrypted = CryptoManager.encrypt(parentContact.trim()),
       notesEncrypted = CryptoManager.encrypt(notes.trim()),
       dailyTargetMinutes = dailyTargetMinutes.coerceIn(10, 180),
       motivationNote = motivationNote.trim(),
-      totalPoints = totalPoints,
-      currentStreak = currentStreak,
+      totalPoints = existing?.totalPoints ?: totalPoints,
+      currentStreak = existing?.currentStreak ?: currentStreak,
       isSynced = false,
       updatedAt = System.currentTimeMillis(),
     )
@@ -183,7 +263,7 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
   suspend fun updateMotivationNote(studentId: Long, note: String) {
     val clean = note.trim()
     if (clean.isEmpty()) return
-    val target = db.studentDao().getById(studentId) ?: db.studentDao().getAllOnce().firstOrNull() ?: return
+    val target = db.studentDao().getById(studentId) ?: return
     db.studentDao().update(target.copy(motivationNote = clean, updatedAt = System.currentTimeMillis()))
     db.notificationDao().insert(
       NotificationEntity(
@@ -218,16 +298,16 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
     enqueueSync("MATERI", material.id, "DELETE", "Hapus ringkasan: ${material.title}")
   }
 
-  suspend fun completeMaterial(material: LearningMaterialEntity, studentId: Long = 1L) {
+  suspend fun completeMaterial(material: LearningMaterialEntity, studentId: Long) {
     if (!material.isCompleted) {
       db.materialDao().update(material.copy(isCompleted = true))
       awardPointsAndCheckBadges(studentId, material.pointsReward, "Menyelesaikan les ${material.title}")
       val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-      val st = db.studentDao().getById(studentId)
+      val st = db.studentDao().getById(studentId) ?: return
       db.studyLogDao().insert(
         StudyLogEntity(
           studentId = studentId,
-          studentName = st?.fullName ?: "Anak",
+          studentName = st.fullName,
           gradeLevel = material.gradeLevel,
           semester = material.semester,
           dateIso = today,
@@ -240,15 +320,15 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
     }
   }
 
-  // --- Quiz & 25-Question Subject Packs ---
+  // --- Quiz & 25-Question Grade+Subject Packs ---
   fun observeQuestions(grade: Int, semesterFilter: String, subject: String, query: String): Flow<List<QuizQuestionEntity>> =
     db.quizDao().observeQuestions(grade, semesterFilter, subject, query)
 
   suspend fun getQuestionsForMaterial(materialId: Long): List<QuizQuestionEntity> =
     db.quizDao().getByMaterial(materialId)
 
-  suspend fun getQuestionsBySubjectAll(subject: String): List<QuizQuestionEntity> =
-    db.quizDao().getBySubjectAll(subject)
+  suspend fun getQuestionsByGradeAndSubject(grade: Int, subject: String): List<QuizQuestionEntity> =
+    db.quizDao().getByGradeAndSubject(grade, subject)
 
   suspend fun getQuestionsForExam(grade: Int, semesterFilter: String, subject: String): List<QuizQuestionEntity> =
     db.quizDao().getExamQuestions(grade, semesterFilter, subject)
@@ -270,11 +350,17 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
     enqueueSync("SOAL", question.id, "DELETE", "Hapus soal: ${question.questionText.take(30)}")
   }
 
-  // --- Exam Results, Gamification & Auto Notifications ---
-  fun observeResults(grade: Int, semesterFilter: String, query: String): Flow<List<ExamResultEntity>> =
-    db.examResultDao().observeResults(grade, semesterFilter, query)
+  // --- Exam Results, Gamification & Auto Notifications (Scoped per Student) ---
+  fun observeResultsForStudent(
+    studentId: Long,
+    grade: Int,
+    semesterFilter: String,
+    query: String,
+  ): Flow<List<ExamResultEntity>> =
+    db.examResultDao().observeResultsForStudent(studentId, grade, semesterFilter, query)
 
-  suspend fun getAllResultsOnce(): List<ExamResultEntity> = db.examResultDao().getAllOnce()
+  suspend fun getResultsForStudentOnce(studentId: Long): List<ExamResultEntity> =
+    db.examResultDao().getForStudentOnce(studentId)
 
   suspend fun submitExamResult(
     studentId: Long,
@@ -365,11 +451,17 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
     }
   }
 
-  // --- Home Study Logs ---
-  fun observeStudyLogs(grade: Int, semester: SemesterType, query: String): Flow<List<StudyLogEntity>> =
-    db.studyLogDao().observeStudyLogs(grade, semester.name, query)
+  // --- Home Study Logs (Scoped per Student) ---
+  fun observeStudyLogsForStudent(
+    studentId: Long,
+    grade: Int,
+    semester: SemesterType,
+    query: String,
+  ): Flow<List<StudyLogEntity>> =
+    db.studyLogDao().observeStudyLogsForStudent(studentId, grade, semester.name, query)
 
-  suspend fun getAllStudyLogsOnce(): List<StudyLogEntity> = db.studyLogDao().getAllOnce()
+  suspend fun getStudyLogsForStudentOnce(studentId: Long): List<StudyLogEntity> =
+    db.studyLogDao().getForStudentOnce(studentId)
 
   suspend fun saveStudyLog(record: StudyLogEntity) {
     val id = db.studyLogDao().insert(record.copy(isSynced = false, updatedAt = System.currentTimeMillis()))
@@ -423,15 +515,15 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
   }
 
   suspend fun buildLiveSnapshot(studentId: Long): FamilyLiveSnapshot {
-    val students = getAllStudentsDecrypted()
-    val child = students.firstOrNull { it.id == studentId } ?: students.firstOrNull()
-    val materials = db.materialDao().getAllOnce()
-    val results = db.examResultDao().getAllOnce()
-    val logs = db.studyLogDao().getAllOnce()
+    val child = getStudentByIdDecrypted(studentId)
+    val childGrade = child?.gradeLevel ?: 1
+    val materials = db.materialDao().getAllOnce().filter { it.gradeLevel == childGrade }
+    val results = db.examResultDao().getForStudentOnce(studentId)
+    val logs = db.studyLogDao().getForStudentOnce(studentId)
     val avg = if (results.isEmpty()) 0 else results.map { it.score }.average().toInt()
     return FamilyLiveSnapshot(
-      childName = child?.fullName ?: "Anak",
-      gradeLevel = child?.gradeLevel ?: 4,
+      childName = child?.fullName ?: "Belum Terdaftar",
+      gradeLevel = childGrade,
       totalPoints = child?.totalPoints ?: 0,
       currentStreak = child?.currentStreak ?: 1,
       completedMaterialsCount = materials.count { it.isCompleted },

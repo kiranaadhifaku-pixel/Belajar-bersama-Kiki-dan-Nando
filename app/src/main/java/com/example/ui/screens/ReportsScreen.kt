@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +53,7 @@ import com.example.data.local.SemesterType
 import com.example.data.local.StudentDecrypted
 import com.example.data.local.StudyLogEntity
 import com.example.data.local.SubjectCatalog
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.GradeAndSemesterSelector
 import com.example.ui.components.SearchInputBar
 import com.example.ui.theme.AppBrandColors
@@ -70,7 +75,7 @@ fun ReportsScreen(
   modifier: Modifier = Modifier,
 ) {
   val child = students.firstOrNull()
-  val childName = child?.fullName ?: "Bima Pratama"
+  val childName = child?.fullName ?: "Ananda"
   val avgScore = if (results.isEmpty()) 0 else results.map { it.score }.average().toInt()
   val honestCount = results.count { it.tabSwitchCount == 0 }
   val completedMaterials = allMaterials.count { it.isCompleted }
@@ -130,58 +135,60 @@ fun ReportsScreen(
 
     // Virtual Report Card Header + Motivational Note
     item {
-      Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-          containerColor = MaterialTheme.colorScheme.primaryContainer,
-          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ),
-        modifier = Modifier.fillMaxWidth().testTag("virtual_report_card"),
-      ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Filled.School, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text("Raport Virtual: $childName (Kelas ${child?.gradeLevel ?: selectedGrade} SD)", style = MaterialTheme.typography.titleMedium)
-          }
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ReportKpiBox("Rata Nilai", "$avgScore", Modifier.weight(1f))
-            ReportKpiBox("Bab Selesai", "$completedMaterials/${allMaterials.size}", Modifier.weight(1f))
-            ReportKpiBox("Waktu Les", "${totalMinutes}m", Modifier.weight(1f))
-          }
-          val predicate = when {
-            avgScore >= 90 -> "Sangat Baik (Mahir) — Siap menghadapi ujian dengan percaya diri!"
-            avgScore >= 75 -> "Baik (Cakap) — Pemahaman sudah mantap, terus berlatih 25 soal!"
-            else -> "Berkembang — Yuk baca ulang rangkuman les privat bersama Kiki & Nando."
-          }
-          Text(
-            text = "Capaian Kurikulum Merdeka: $predicate",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-          )
-          Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Row(
-              modifier = Modifier.padding(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+      AnimatedEntranceItem(index = 0) {
+        Card(
+          shape = RoundedCornerShape(22.dp),
+          colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          ),
+          modifier = Modifier.fillMaxWidth().testTag("virtual_report_card"),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Icon(Icons.Filled.School, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+              Text("Raport Virtual: $childName (Kelas ${child?.gradeLevel ?: selectedGrade} SD)", style = MaterialTheme.typography.titleMedium)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              ReportKpiBox("Rata Nilai", "$avgScore", Modifier.weight(1f))
+              ReportKpiBox("Bab Selesai", "$completedMaterials/${allMaterials.size}", Modifier.weight(1f))
+              ReportKpiBox("Waktu Les", "${totalMinutes}m", Modifier.weight(1f))
+            }
+            val predicate = when {
+              avgScore >= 90 -> "Sangat Baik (Mahir) — Siap menghadapi ujian dengan percaya diri!"
+              avgScore >= 75 -> "Baik (Cakap) — Pemahaman sudah mantap, terus berlatih 25 soal!"
+              else -> "Berkembang — Yuk baca ulang rangkuman les privat bersama Kiki & Nando."
+            }
+            Text(
+              text = "Capaian Kurikulum Merdeka: $predicate",
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Surface(
+              color = MaterialTheme.colorScheme.surface,
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.fillMaxWidth(),
             ) {
-              Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = AppBrandColors.NandoOrange)
-              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Kalimat Motivasi & Penyemangat:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-                Text(
-                  text = SubjectCatalog.encouragementForScore(avgScore, childName),
-                  style = MaterialTheme.typography.bodyMedium,
-                )
-                child?.motivationNote?.takeIf { it.isNotBlank() }?.let { note ->
+              Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = AppBrandColors.NandoOrange)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text("Kalimat Motivasi & Penyemangat:", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
                   Text(
-                    text = "Pesan Orang Tua: \"$note\"",
+                    text = SubjectCatalog.encouragementForScore(avgScore, childName),
                     style = MaterialTheme.typography.bodyMedium,
-                    fontStyle = FontStyle.Italic,
-                    color = MaterialTheme.colorScheme.primary,
                   )
+                  child?.motivationNote?.takeIf { it.isNotBlank() }?.let { note ->
+                    Text(
+                      text = "Pesan Orang Tua: \"$note\"",
+                      style = MaterialTheme.typography.bodyMedium,
+                      fontStyle = FontStyle.Italic,
+                      color = MaterialTheme.colorScheme.primary,
+                    )
+                  }
                 }
               }
             }
@@ -195,6 +202,7 @@ fun ReportsScreen(
         selectedGrade = selectedGrade,
         selectedSemester = selectedSemester,
         onSelect = onGradeSemesterChange,
+        isGradeLocked = true,
       )
     }
 
@@ -261,8 +269,14 @@ fun ReportsScreen(
               )
             }
           }
+          val targetProgress = (scoreVal ?: (item.completedBab * 100 / item.totalBab)).coerceIn(0, 100) / 100f
+          val animProgress by animateFloatAsState(
+            targetValue = targetProgress,
+            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+            label = "rep_subj_progress",
+          )
           LinearProgressIndicator(
-            progress = { (scoreVal ?: (item.completedBab * 100 / item.totalBab)).coerceIn(0, 100) / 100f },
+            progress = { animProgress },
             modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
           )
           Text(

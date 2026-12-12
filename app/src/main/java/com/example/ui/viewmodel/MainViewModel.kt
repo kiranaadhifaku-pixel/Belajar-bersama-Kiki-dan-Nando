@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -65,7 +66,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _authState = MutableStateFlow(AuthUiState())
   val authState: StateFlow<AuthUiState> = _authState.asStateFlow()
 
-  private val _selectedGrade = MutableStateFlow(4)
+  private val _selectedGrade = MutableStateFlow(1)
   val selectedGrade: StateFlow<Int> = _selectedGrade.asStateFlow()
 
   private val _selectedSemester = MutableStateFlow(SemesterType.GANJIL)
@@ -74,20 +75,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _activeAvatarKey = MutableStateFlow<String?>(null)
   val activeAvatarKey: StateFlow<String?> = _activeAvatarKey.asStateFlow()
 
-  // Search & Filter states
-  private val _learnGradeAll = MutableStateFlow(true)
-  val learnGradeAll: StateFlow<Boolean> = _learnGradeAll.asStateFlow()
-  private val _learnSemesterAll = MutableStateFlow(true)
+  // Search & Filter states (Grade is ALWAYS locked to the logged-in user's class)
+  private val _learnSemesterAll = MutableStateFlow(false)
   val learnSemesterAll: StateFlow<Boolean> = _learnSemesterAll.asStateFlow()
   private val _learnSubjectFilter = MutableStateFlow("Semua")
   val learnSubjectFilter: StateFlow<String> = _learnSubjectFilter.asStateFlow()
   private val _learnQuery = MutableStateFlow("")
   val learnQuery: StateFlow<String> = _learnQuery.asStateFlow()
-
-  private val _studentGradeFilter = MutableStateFlow(0)
-  val studentGradeFilter: StateFlow<Int> = _studentGradeFilter.asStateFlow()
-  private val _studentQuery = MutableStateFlow("")
-  val studentQuery: StateFlow<String> = _studentQuery.asStateFlow()
 
   private val _studyLogQuery = MutableStateFlow("")
   val studyLogQuery: StateFlow<String> = _studyLogQuery.asStateFlow()
@@ -97,8 +91,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _scheduleQuery = MutableStateFlow("")
   val scheduleQuery: StateFlow<String> = _scheduleQuery.asStateFlow()
 
-  private val _quizGradeAll = MutableStateFlow(true)
-  val quizGradeAll: StateFlow<Boolean> = _quizGradeAll.asStateFlow()
   private val _quizSemesterAll = MutableStateFlow(true)
   val quizSemesterAll: StateFlow<Boolean> = _quizSemesterAll.asStateFlow()
   private val _quizSubjectFilter = MutableStateFlow(SubjectCatalog.MATEMATIKA)
@@ -114,18 +106,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
-  // Reactive Streams from SQLite
   val isOnline: StateFlow<Boolean> = connectivity.isOnline
 
+  // Registered accounts & children (for Login / Register only — zero virtual profiles)
+  val registeredUsers: StateFlow<List<UserEntity>> = repository.observeRegisteredUsers()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val registeredStudentsForSignup: StateFlow<List<StudentDecrypted>> = repository.observeStudents(0, "")
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  // Locked student stream: ONLY shows the active logged-in user's own child profile
+  val students: StateFlow<List<StudentDecrypted>> = _authState.flatMapLatest { state ->
+    val linkedId = state.currentUser?.linkedStudentId
+    if (linkedId == null) flowOf(emptyList())
+    else repository.observeStudentLocked(linkedId)
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val allStudents: StateFlow<List<StudentDecrypted>> = students
+
+  // Locked to _selectedGrade (cannot browse other classes after login)
   val materials: StateFlow<List<LearningMaterialEntity>> = combine(
     _selectedGrade,
     _selectedSemester,
-    _learnGradeAll,
     _learnSemesterAll,
-    combine(_learnSubjectFilter, _learnQuery) { s, q -> s to q },
-  ) { grade, sem, allG, allS, (subj, q) ->
+    _learnSubjectFilter,
+    _learnQuery,
+  ) { grade, sem, allS, subj, q ->
     MaterialFilter(
-      grade = if (allG) 0 else grade,
+      grade = grade,
       semester = if (allS) "ALL" else sem.name,
       subject = subj,
       query = q,
@@ -133,23 +141,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }.flatMapLatest { f -> repository.observeMaterials(f.grade, f.semester, f.subject, f.query) }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-  val allMaterials: StateFlow<List<LearningMaterialEntity>> = repository.observeAllMaterials()
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-  val students: StateFlow<List<StudentDecrypted>> = combine(_studentGradeFilter, _studentQuery) { g, q -> g to q }
-    .flatMapLatest { (g, q) -> repository.observeStudents(g, q) }
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-  val allStudents: StateFlow<List<StudentDecrypted>> = repository.observeStudents(0, "")
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+  val allMaterials: StateFlow<List<LearningMaterialEntity>> = _selectedGrade.flatMapLatest { g ->
+    repository.observeMaterials(g, "ALL", "Semua", "")
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val studyLogs: StateFlow<List<StudyLogEntity>> = combine(
-    _studentGradeFilter,
+    _authState,
+    _selectedGrade,
     _selectedSemester,
     _studyLogQuery,
-  ) { g, sem, q -> Triple(g, sem, q) }
-    .flatMapLatest { (g, sem, q) -> repository.observeStudyLogs(g, sem, q) }
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+  ) { auth, grade, sem, q ->
+    Triple(auth.currentUser?.linkedStudentId, grade, sem to q)
+  }.flatMapLatest { (studentId, grade, semQ) ->
+    if (studentId == null) flowOf(emptyList())
+    else repository.observeStudyLogsForStudent(studentId, grade, semQ.first, semQ.second)
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val schedules: StateFlow<List<ScheduleEntity>> = combine(
     _selectedGrade,
@@ -160,15 +166,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     .flatMapLatest { (g, sem, day, q) -> repository.observeSchedule(g, sem, day, q) }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+  // Quiz Questions strictly locked to _selectedGrade
   val quizQuestions: StateFlow<List<QuizQuestionEntity>> = combine(
     _selectedGrade,
     _selectedSemester,
-    _quizGradeAll,
     _quizSemesterAll,
-    combine(_quizSubjectFilter, _quizQuery) { s, q -> s to q },
-  ) { grade, sem, allG, allS, (subj, q) ->
+    _quizSubjectFilter,
+    _quizQuery,
+  ) { grade, sem, allS, subj, q ->
     MaterialFilter(
-      grade = if (allG) 0 else grade,
+      grade = grade,
       semester = if (allS) "ALL" else sem.name,
       subject = subj,
       query = q,
@@ -177,14 +184,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val examResults: StateFlow<List<ExamResultEntity>> = combine(
+    _authState,
     _selectedGrade,
     _selectedSemester,
     _reportSemesterAll,
     _reportQuery,
-  ) { _, sem, allSem, q ->
-    Triple(0, if (allSem) "ALL" else sem.name, q)
-  }.flatMapLatest { (g, semStr, q) -> repository.observeResults(g, semStr, q) }
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+  ) { auth, grade, sem, allSem, q ->
+    ResultFilter(
+      studentId = auth.currentUser?.linkedStudentId,
+      grade = grade,
+      semester = if (allSem) "ALL" else sem.name,
+      query = q,
+    )
+  }.flatMapLatest { rf ->
+    val sid = rf.studentId
+    if (sid == null) flowOf(emptyList())
+    else repository.observeResultsForStudent(sid, rf.grade, rf.semester, rf.query)
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val badges: StateFlow<List<BadgeEntity>> = repository.observeBadges()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -216,12 +232,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   init {
     familySync.configureCallbacks(
       provider = {
-        val id = _authState.value.currentUser?.linkedStudentId ?: 1L
+        val id = _authState.value.currentUser?.linkedStudentId ?: 0L
         runBlocking { repository.buildLiveSnapshot(id) }
       },
       onMotivation = { note ->
         viewModelScope.launch {
-          val id = _authState.value.currentUser?.linkedStudentId ?: 1L
+          val id = _authState.value.currentUser?.linkedStudentId ?: return@launch
           repository.updateMotivationNote(id, note)
           _snackbarMessage.value = "Pesan Penyemangat dari Orang Tua: \"$note\""
         }
@@ -231,10 +247,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       repository.ensureSeeded()
       sessionManager.sessionFlow.collect { prefs ->
-        _selectedGrade.value = prefs.selectedGrade
         _selectedSemester.value = prefs.selectedSemester
         _activeAvatarKey.value = prefs.avatarKey
         val user = prefs.userId?.let { repository.getUserById(it) }
+        if (prefs.userId != null && user == null) {
+          sessionManager.clearSession()
+        }
+        val lockedGrade = if (user != null) {
+          val child = user.linkedStudentId?.let { repository.getStudentByIdDecrypted(it) }
+          (child?.gradeLevel ?: user.gradeLevel).coerceIn(1, 6)
+        } else {
+          prefs.selectedGrade
+        }
+        _selectedGrade.value = lockedGrade
         _authState.value = _authState.value.copy(isLoading = false, currentUser = user)
       }
     }
@@ -268,25 +293,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  // Once logged in, grade is strictly locked; only Semester can be switched
   fun setGradeAndSemester(grade: Int, semester: SemesterType) {
-    _selectedGrade.value = grade.coerceIn(1, 6)
+    val user = _authState.value.currentUser
+    val effectiveGrade = if (user != null) _selectedGrade.value else grade.coerceIn(1, 6)
+    if (user != null && grade != _selectedGrade.value) {
+      _snackbarMessage.value = "Kelas terkunci pada Kelas ${_selectedGrade.value} SD sesuai profil."
+    }
+    _selectedGrade.value = effectiveGrade
     _selectedSemester.value = semester
-    viewModelScope.launch { sessionManager.updateGradeAndSemester(grade, semester) }
+    viewModelScope.launch { sessionManager.updateGradeAndSemester(effectiveGrade, semester) }
   }
 
-  fun setLearnScope(allGrades: Boolean, allSemesters: Boolean) {
-    _learnGradeAll.value = allGrades
+  fun setLearnSemesterAll(allSemesters: Boolean) {
     _learnSemesterAll.value = allSemesters
   }
 
   fun setLearnFilter(subject: String, query: String) {
     _learnSubjectFilter.value = subject
     _learnQuery.value = query
-  }
-
-  fun setStudentFilter(grade: Int, query: String) {
-    _studentGradeFilter.value = grade
-    _studentQuery.value = query
   }
 
   fun setStudyLogQuery(query: String) {
@@ -298,8 +323,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _scheduleQuery.value = query
   }
 
-  fun setQuizScope(allGrades: Boolean, allSemesters: Boolean) {
-    _quizGradeAll.value = allGrades
+  fun setQuizSemesterAll(allSemesters: Boolean) {
     _quizSemesterAll.value = allSemesters
   }
 
@@ -319,7 +343,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       _authState.value = _authState.value.copy(errorMessage = null, infoMessage = null)
       repository.login(username, password, role)
         .onSuccess { user ->
-          sessionManager.saveActiveUser(user.id, user.gradeLevel)
+          val linked = user.linkedStudentId?.let { repository.getStudentByIdDecrypted(it) }
+          val lockedGrade = (linked?.gradeLevel ?: user.gradeLevel).coerceIn(1, 6)
+          _selectedGrade.value = lockedGrade
+          sessionManager.saveActiveUser(user.id, lockedGrade)
           _authState.value = AuthUiState(isLoading = false, currentUser = user)
         }
         .onFailure { err ->
@@ -336,11 +363,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     recoveryQuestion: String,
     recoveryAnswer: String,
     gradeLevel: Int,
+    existingChildId: Long? = null,
+    childNameInput: String = "",
+    gender: String = "L",
   ) {
     viewModelScope.launch {
       _authState.value = _authState.value.copy(errorMessage = null, infoMessage = null)
-      repository.registerUser(username, displayName, role, password, recoveryQuestion, recoveryAnswer, gradeLevel)
+      repository.registerUser(
+        username = username,
+        displayName = displayName,
+        role = role,
+        password = password,
+        recoveryQuestion = recoveryQuestion,
+        recoveryAnswer = recoveryAnswer,
+        gradeLevel = gradeLevel,
+        existingChildId = existingChildId,
+        childNameInput = childNameInput,
+        gender = gender,
+      )
         .onSuccess { user ->
+          _selectedGrade.value = user.gradeLevel.coerceIn(1, 6)
           sessionManager.saveActiveUser(user.id, user.gradeLevel)
           _authState.value = AuthUiState(isLoading = false, currentUser = user)
         }
@@ -387,7 +429,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  // --- Learning & Custom Summaries ---
+  // --- Learning & Custom Summaries (Locked to Active Grade) ---
   fun toggleSpeakMaterial(material: LearningMaterialEntity) {
     val active = ttsPlayer.activeMaterialId.value
     if (ttsPlayer.isSpeaking.value && active == material.id) {
@@ -398,7 +440,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun completeMaterial(material: LearningMaterialEntity) {
-    val studentId = _authState.value.currentUser?.linkedStudentId ?: 1L
+    val studentId = _authState.value.currentUser?.linkedStudentId ?: return
     viewModelScope.launch {
       repository.completeMaterial(material, studentId)
       _snackbarMessage.value = "Hebat! +${material.pointsReward} poin bintang diperoleh!"
@@ -407,8 +449,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun saveMaterial(material: LearningMaterialEntity) {
     viewModelScope.launch {
-      repository.saveMaterial(material)
-      _snackbarMessage.value = "Ringkasan materi '${material.title}' tersimpan."
+      val lockedGrade = _selectedGrade.value
+      repository.saveMaterial(material.copy(gradeLevel = lockedGrade))
+      _snackbarMessage.value = "Ringkasan materi '${material.title}' (Kelas $lockedGrade) tersimpan."
     }
   }
 
@@ -419,20 +462,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  // --- Quiz & 25-Question Subject Packs ---
+  // --- Quiz & 25-Question Grade+Subject Packs ---
   suspend fun loadQuestionsForMaterial(materialId: Long): List<QuizQuestionEntity> =
     repository.getQuestionsForMaterial(materialId)
 
-  suspend fun loadAll25QuestionsForSubject(subject: String): List<QuizQuestionEntity> =
-    repository.getQuestionsBySubjectAll(subject)
+  suspend fun load25QuestionsForSubjectInLockedGrade(subject: String): List<QuizQuestionEntity> =
+    repository.getQuestionsByGradeAndSubject(_selectedGrade.value, subject)
 
-  suspend fun loadQuestionsForExam(grade: Int, semesterFilter: String, subject: String): List<QuizQuestionEntity> =
-    repository.getQuestionsForExam(grade, semesterFilter, subject)
+  suspend fun loadQuestionsForExam(semesterFilter: String, subject: String): List<QuizQuestionEntity> =
+    repository.getQuestionsForExam(_selectedGrade.value, semesterFilter, subject)
 
   fun saveQuestion(question: QuizQuestionEntity) {
     viewModelScope.launch {
-      repository.saveQuestion(question)
-      _snackbarMessage.value = "Soal latihan tersimpan."
+      val lockedGrade = _selectedGrade.value
+      repository.saveQuestion(question.copy(gradeLevel = lockedGrade))
+      _snackbarMessage.value = "Soal latihan Kelas $lockedGrade tersimpan."
     }
   }
 
@@ -446,14 +490,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun importQuestionsFromUri(uri: Uri) {
     viewModelScope.launch {
       try {
+        val lockedGrade = _selectedGrade.value
         val count = withContext(Dispatchers.IO) {
           getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
-            val parsed = ExcelHelper.parseQuestionsFromStream(stream, _selectedGrade.value, _selectedSemester.value)
+            val parsed = ExcelHelper.parseQuestionsFromStream(stream, lockedGrade, _selectedSemester.value)
+              .map { it.copy(gradeLevel = lockedGrade) }
             repository.importQuestions(parsed)
           } ?: 0
         }
         _snackbarMessage.value = if (count > 0) {
-          "Berhasil mengimpor $count soal dari file Excel/CSV!"
+          "Berhasil mengimpor $count soal Kelas $lockedGrade dari file Excel/CSV!"
         } else {
           "Tidak ada baris soal valid ditemukan. Gunakan Template Excel yang tersedia."
         }
@@ -473,10 +519,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     onDone: (ExamResultEntity) -> Unit,
   ) {
     viewModelScope.launch {
-      val user = _authState.value.currentUser
-      val studentId = user?.linkedStudentId ?: 1L
-      val studentName = allStudents.value.firstOrNull { it.id == studentId }?.fullName
-        ?: user?.displayName ?: "Bima Pratama"
+      val user = _authState.value.currentUser ?: return@launch
+      val studentId = user.linkedStudentId ?: return@launch
+      val studentName = students.value.firstOrNull { it.id == studentId }?.fullName
+        ?: user.displayName
       val res = repository.submitExamResult(
         studentId = studentId,
         studentName = studentName,
@@ -495,18 +541,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun printExamA4(context: Context, subject: String, includeKey: Boolean) {
     viewModelScope.launch {
+      val grade = _selectedGrade.value
       val list = if (subject == "Semua") {
-        repository.getQuestionsForExam(0, "ALL", "Semua").take(25)
+        repository.getQuestionsForExam(grade, "ALL", "Semua").take(25)
       } else {
-        repository.getQuestionsBySubjectAll(subject)
+        repository.getQuestionsByGradeAndSubject(grade, subject)
       }
       if (list.isEmpty()) {
-        _snackbarMessage.value = "Belum ada soal pada pilihan mata pelajaran ini untuk dicetak."
+        _snackbarMessage.value = "Belum ada soal Kelas $grade pada mata pelajaran ini untuk dicetak."
       } else {
         PdfPrintHelper.printExamPaperA4(
           context = context,
-          title = if (subject == "Semua") "Latihan Gabungan 9 Mata Pelajaran" else "Latihan 25 Soal $subject",
-          grade = _selectedGrade.value,
+          title = if (subject == "Semua") "Latihan Gabungan Kelas $grade SD" else "Latihan 25 Soal $subject Kelas $grade",
+          grade = grade,
           semester = _selectedSemester.value,
           questions = list,
           includeAnswerKey = includeKey,
@@ -515,56 +562,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  // --- Child Profile CRUD (No student ID / NISN) ---
-  fun saveStudent(
-    id: Long = 0,
+  // --- Locked Child Profile Edit (Only own profile, Grade stays locked) ---
+  fun saveLockedStudentProfile(
     fullName: String,
-    gradeLevel: Int,
     gender: String,
     parentName: String,
     parentContact: String,
     notes: String,
     dailyTargetMinutes: Int,
     motivationNote: String,
-    totalPoints: Int = 0,
-    currentStreak: Int = 1,
   ) {
+    val user = _authState.value.currentUser ?: return
+    val linkedId = user.linkedStudentId ?: return
     viewModelScope.launch {
+      val existing = repository.getStudentByIdDecrypted(linkedId) ?: return@launch
       repository.saveStudent(
-        id = id,
+        id = linkedId,
         fullName = fullName,
-        gradeLevel = gradeLevel,
+        gradeLevel = existing.gradeLevel,
         gender = gender,
         parentName = parentName,
         parentContact = parentContact,
         notes = notes,
         dailyTargetMinutes = dailyTargetMinutes,
         motivationNote = motivationNote,
-        totalPoints = totalPoints,
-        currentStreak = currentStreak,
+        totalPoints = existing.totalPoints,
+        currentStreak = existing.currentStreak,
       )
-      _snackbarMessage.value = "Profil belajar '$fullName' disimpan aman (AES-256)."
-    }
-  }
-
-  fun deleteStudent(student: StudentDecrypted) {
-    viewModelScope.launch {
-      repository.deleteStudent(student)
-      _snackbarMessage.value = "Profil '${student.fullName}' dihapus."
+      _snackbarMessage.value = "Profil '${fullName}' diperbarui aman (AES-256). Kelas tetap terkunci."
     }
   }
 
   fun updateMotivationLocal(studentId: Long, note: String) {
+    val activeId = _authState.value.currentUser?.linkedStudentId ?: return
+    if (studentId != activeId) return
     viewModelScope.launch {
-      repository.updateMotivationNote(studentId, note)
+      repository.updateMotivationNote(activeId, note)
       _snackbarMessage.value = "Kalimat penyemangat diperbarui!"
     }
   }
 
-  // --- Study Log & Home Schedule CRUD ---
+  // --- Study Log & Home Schedule CRUD (Scoped to Locked Profile & Class) ---
   fun saveStudyLog(record: StudyLogEntity) {
+    val user = _authState.value.currentUser ?: return
+    val studentId = user.linkedStudentId ?: return
+    val childName = students.value.firstOrNull { it.id == studentId }?.fullName ?: user.displayName
     viewModelScope.launch {
-      repository.saveStudyLog(record)
+      repository.saveStudyLog(
+        record.copy(
+          studentId = studentId,
+          studentName = childName,
+          gradeLevel = _selectedGrade.value,
+        )
+      )
       _snackbarMessage.value = "Catatan belajar ${record.subject} disimpan."
     }
   }
@@ -578,7 +628,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun saveSchedule(item: ScheduleEntity) {
     viewModelScope.launch {
-      repository.saveSchedule(item)
+      repository.saveSchedule(item.copy(gradeLevel = _selectedGrade.value))
       _snackbarMessage.value = "Jadwal les ${item.subject} tersimpan."
     }
   }
@@ -610,8 +660,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun sendMotivationToChildDevice(targetIp: String, code: String, note: String) {
     if (note.isBlank()) return
+    val studentId = _authState.value.currentUser?.linkedStudentId ?: return
     viewModelScope.launch {
-      val studentId = _authState.value.currentUser?.linkedStudentId ?: 1L
       repository.updateMotivationNote(studentId, note)
       if (targetIp.isNotBlank()) {
         val result = withContext(Dispatchers.IO) {
@@ -629,8 +679,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun exportFamilySnapshotJson(context: Context) {
+    val studentId = _authState.value.currentUser?.linkedStudentId ?: return
     viewModelScope.launch {
-      val studentId = _authState.value.currentUser?.linkedStudentId ?: 1L
       val snap = repository.buildLiveSnapshot(studentId)
       val jsonText = familySync.snapshotToJsonString(snap)
       exportAndShareFile(context, "Pantau_Belajar_KikiNando.json", "application/json") { file ->
@@ -648,7 +698,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         familySync.parseSnapshotJsonString(raw)
           .onSuccess { snap ->
             familySync.stopParentLiveMonitor()
-            // Reflect imported snapshot directly into FamilySyncManager via JSON
             _importedSnapshot.value = snap
             _snackbarMessage.value = "Laporan real-time milik ${snap.childName} berhasil dimuat di HP Orang Tua!"
           }
@@ -681,8 +730,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  // --- Export PDF & Excel (.xlsx) ---
+  // --- Export PDF & Excel (.xlsx) Scoped Strictly to Active User's Profile ---
   fun exportExcelTemplateAndShare(context: Context) {
+    val g = _selectedGrade.value
     exportAndShareFile(context, "Template_Soal_KikiNando.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
       FileOutputStream(file).use { out ->
         ExcelHelper.writeXlsx(
@@ -690,8 +740,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           sheetName = "TemplateSoal",
           headers = listOf("Kelas", "Semester", "Mapel", "Pertanyaan", "OpsiA", "OpsiB", "OpsiC", "OpsiD", "Kunci", "AlasanKurikulum"),
           rows = listOf(
-            listOf("4", "GANJIL", "Matematika", "Hasil dari 125 + 75 adalah ...", "190", "200", "210", "180", "B", "Sesuai Buku Matematika Kelas IV Kurikulum Merdeka, 125 + 75 = 200."),
-            listOf("4", "GENAP", "IPAS", "Gunung berapi terkenal di Jawa Timur yang menjadi tujuan wisata adalah ...", "Gunung Merapi", "Gunung Bromo", "Gunung Rinjani", "Gunung Kerinci", "B", "Sesuai IPAS Kelas IV Profil Jatim, Gunung Bromo berada di Jawa Timur."),
+            listOf(g.toString(), "GANJIL", "Matematika", "Hasil dari 12 + 8 adalah ...", "18", "20", "22", "24", "B", "Sesuai Buku Matematika SD Kurikulum Merdeka, 12 + 8 = 20."),
+            listOf(g.toString(), "GENAP", "IPAS", "Gunung berapi terkenal di Jawa Timur yang menjadi tujuan wisata adalah ...", "Gunung Merapi", "Gunung Bromo", "Gunung Rinjani", "Gunung Kerinci", "B", "Sesuai IPAS Profil Jawa Timur, Gunung Bromo berada di Jawa Timur."),
           ),
         )
       }
@@ -699,17 +749,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun exportStudentsExcel(context: Context) {
+    val studentId = _authState.value.currentUser?.linkedStudentId ?: return
     viewModelScope.launch {
-      val list = repository.getAllStudentsDecrypted()
-      exportAndShareFile(context, "Profil_Belajar_Anak_KikiNando.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
+      val s = repository.getStudentByIdDecrypted(studentId) ?: return@launch
+      exportAndShareFile(context, "Profil_Belajar_${s.fullName.replace(" ", "_")}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
         FileOutputStream(file).use { out ->
           ExcelHelper.writeXlsx(
             outputStream = out,
             sheetName = "ProfilAnak",
             headers = listOf("Nama Anak", "Kelas", "Orang Tua", "Kontak", "Target Menit/Hari", "Poin", "Streak", "Motivasi", "Catatan"),
-            rows = list.map {
-              listOf(it.fullName, "Kelas ${it.gradeLevel}", it.parentName, it.parentContact, "${it.dailyTargetMinutes} mnt", it.totalPoints.toString(), "${it.currentStreak} hari", it.motivationNote, it.notes)
-            },
+            rows = listOf(
+              listOf(s.fullName, "Kelas ${s.gradeLevel}", s.parentName, s.parentContact, "${s.dailyTargetMinutes} mnt", s.totalPoints.toString(), "${s.currentStreak} hari", s.motivationNote, s.notes)
+            ),
           )
         }
       }
@@ -717,18 +768,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun exportStudentsPdf(context: Context) {
+    val studentId = _authState.value.currentUser?.linkedStudentId ?: return
     viewModelScope.launch {
-      val list = repository.getAllStudentsDecrypted()
-      exportAndShareFile(context, "Profil_Belajar_Anak_KikiNando.pdf", "application/pdf") { file ->
+      val s = repository.getStudentByIdDecrypted(studentId) ?: return@launch
+      exportAndShareFile(context, "Profil_Belajar_${s.fullName.replace(" ", "_")}.pdf", "application/pdf") { file ->
         FileOutputStream(file).use { out ->
           PdfPrintHelper.exportReportPdf(
             outputStream = out,
-            reportTitle = "Profil Belajar di Rumah (Anak & Orang Tua)",
-            subtitle = "Dicetak dari Belajar bersama Kiki dan Nando • Enkripsi Privasi AES-256",
+            reportTitle = "Profil Belajar di Rumah — ${s.fullName}",
+            subtitle = "Belajar bersama Kiki dan Nando • Kelas ${s.gradeLevel} SD • Enkripsi AES-256",
             sections = listOf(
-              "Daftar Anak Belajar (${list.size} Profil)" to list.mapIndexed { idx, s ->
-                "${idx + 1}. ${s.fullName} | Kelas ${s.gradeLevel} SD | Orang Tua: ${s.parentName} | Target: ${s.dailyTargetMinutes} mnt/hari | Poin: ${s.totalPoints}"
-              }
+              "Identitas Profil Terkunci" to listOf(
+                "Nama Anak: ${s.fullName}",
+                "Kelas: Kelas ${s.gradeLevel} SD",
+                "Orang Tua / Pendamping: ${s.parentName} (${s.parentContact})",
+                "Target Les Harian: ${s.dailyTargetMinutes} menit/hari",
+                "Total Poin Bintang: ${s.totalPoints} • Streak: ${s.currentStreak} hari",
+                "Catatan: ${s.notes}",
+              )
             ),
           )
         }
@@ -737,9 +794,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun exportReportExcel(context: Context) {
+    val studentId = _authState.value.currentUser?.linkedStudentId ?: return
     viewModelScope.launch {
-      val results = repository.getAllResultsOnce()
-      val logs = repository.getAllStudyLogsOnce()
+      val results = repository.getResultsForStudentOnce(studentId)
+      val logs = repository.getStudyLogsForStudentOnce(studentId)
       exportAndShareFile(context, "Raport_Virtual_KikiNando.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") { file ->
         FileOutputStream(file).use { out ->
           ExcelHelper.writeXlsx(
@@ -758,22 +816,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun exportReportPdf(context: Context) {
+    val user = _authState.value.currentUser ?: return
+    val studentId = user.linkedStudentId ?: return
     viewModelScope.launch {
-      val results = repository.getAllResultsOnce()
-      val logs = repository.getAllStudyLogsOnce()
+      val results = repository.getResultsForStudentOnce(studentId)
+      val logs = repository.getStudyLogsForStudentOnce(studentId)
       val avg = if (results.isEmpty()) 0 else results.map { it.score }.average().toInt()
-      val child = repository.getAllStudentsDecrypted().firstOrNull()
+      val child = repository.getStudentByIdDecrypted(studentId)
+      val childName = child?.fullName ?: user.displayName
       val motivation = child?.motivationNote ?: SubjectCatalog.MOTIVATION_QUOTES.first()
       exportAndShareFile(context, "Raport_Virtual_KikiNando.pdf", "application/pdf") { file ->
         FileOutputStream(file).use { out ->
           PdfPrintHelper.exportReportPdf(
             outputStream = out,
-            reportTitle = "Raport Virtual & Progres Belajar di Rumah",
+            reportTitle = "Raport Virtual — $childName (Kelas ${_selectedGrade.value} SD)",
             subtitle = "Kurikulum Merdeka Jawa Timur • Rata-rata Nilai: $avg",
             sections = listOf(
               "Kalimat Motivasi & Penyemangat" to listOf(
                 motivation,
-                SubjectCatalog.encouragementForScore(avg, child?.fullName ?: "Ananda"),
+                SubjectCatalog.encouragementForScore(avg, childName),
               ),
               "1. Nilai 9 Mata Pelajaran" to SubjectCatalog.ALL_SUBJECTS.map { subj ->
                 val list = results.filter { it.subject == subj }
@@ -834,4 +895,5 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
   private data class MaterialFilter(val grade: Int, val semester: String, val subject: String, val query: String)
+  private data class ResultFilter(val studentId: Long?, val grade: Int, val semester: String, val query: String)
 }

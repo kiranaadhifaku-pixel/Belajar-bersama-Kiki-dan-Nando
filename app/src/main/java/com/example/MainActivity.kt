@@ -9,6 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -152,10 +157,15 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
     return
   }
 
+  val registeredUsers by viewModel.registeredUsers.collectAsStateWithLifecycle()
+  val registeredStudentsForSignup by viewModel.registeredStudentsForSignup.collectAsStateWithLifecycle()
+
   val currentUser = authState.currentUser
   if (currentUser == null) {
     LoginScreen(
       authState = authState,
+      registeredUsers = registeredUsers,
+      registeredStudents = registeredStudentsForSignup,
       onLogin = viewModel::login,
       onRegister = viewModel::register,
       onLoadRecoveryQuestion = viewModel::loadRecoveryQuestion,
@@ -174,7 +184,6 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
   val activeAvatarKey by viewModel.activeAvatarKey.collectAsStateWithLifecycle()
   val materials by viewModel.materials.collectAsStateWithLifecycle()
   val allMaterials by viewModel.allMaterials.collectAsStateWithLifecycle()
-  val learnGradeAll by viewModel.learnGradeAll.collectAsStateWithLifecycle()
   val learnSemesterAll by viewModel.learnSemesterAll.collectAsStateWithLifecycle()
   val learnSubjectFilter by viewModel.learnSubjectFilter.collectAsStateWithLifecycle()
   val learnQuery by viewModel.learnQuery.collectAsStateWithLifecycle()
@@ -184,8 +193,6 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
 
   val students by viewModel.students.collectAsStateWithLifecycle()
   val allStudents by viewModel.allStudents.collectAsStateWithLifecycle()
-  val studentGradeFilter by viewModel.studentGradeFilter.collectAsStateWithLifecycle()
-  val studentQuery by viewModel.studentQuery.collectAsStateWithLifecycle()
 
   val studyLogs by viewModel.studyLogs.collectAsStateWithLifecycle()
   val studyLogQuery by viewModel.studyLogQuery.collectAsStateWithLifecycle()
@@ -194,7 +201,6 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
   val scheduleQuery by viewModel.scheduleQuery.collectAsStateWithLifecycle()
 
   val quizQuestions by viewModel.quizQuestions.collectAsStateWithLifecycle()
-  val quizGradeAll by viewModel.quizGradeAll.collectAsStateWithLifecycle()
   val quizSemesterAll by viewModel.quizSemesterAll.collectAsStateWithLifecycle()
   val quizSubjectFilter by viewModel.quizSubjectFilter.collectAsStateWithLifecycle()
   val quizQuery by viewModel.quizQuery.collectAsStateWithLifecycle()
@@ -350,6 +356,18 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
           NavHost(
             navController = navController,
             startDestination = ROUTE_DASHBOARD,
+            enterTransition = {
+              fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 12 }
+            },
+            exitTransition = {
+              fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { -it / 16 }
+            },
+            popEnterTransition = {
+              fadeIn(tween(220)) + slideInHorizontally(tween(240)) { -it / 12 }
+            },
+            popExitTransition = {
+              fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { it / 16 }
+            },
             modifier = Modifier.fillMaxSize(),
           ) {
             composable(ROUTE_DASHBOARD) {
@@ -377,7 +395,6 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
               LearnScreen(
                 selectedGrade = selectedGrade,
                 selectedSemester = selectedSemester,
-                allGradesScope = learnGradeAll,
                 allSemestersScope = learnSemesterAll,
                 subjectFilter = learnSubjectFilter,
                 searchQuery = learnQuery,
@@ -386,7 +403,7 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
                 activeMaterialId = activeMaterialId,
                 speechRate = speechRate,
                 onGradeSemesterChange = viewModel::setGradeAndSemester,
-                onScopeChange = viewModel::setLearnScope,
+                onSemesterScopeChange = viewModel::setLearnSemesterAll,
                 onFilterChange = viewModel::setLearnFilter,
                 onToggleAudio = viewModel::toggleSpeakMaterial,
                 onStopAudio = viewModel.ttsPlayer::stop,
@@ -394,11 +411,11 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
                 onCompleteMaterial = viewModel::completeMaterial,
                 onStartMaterialQuiz = { mat ->
                   scope.launch {
-                    val pack = viewModel.loadAll25QuestionsForSubject(mat.subject)
+                    val pack = viewModel.load25QuestionsForSubjectInLockedGrade(mat.subject)
                     val fallback = if (pack.isNotEmpty()) pack else viewModel.loadQuestionsForMaterial(mat.id)
                     if (fallback.isNotEmpty()) {
                       launchedQuizQuestions = fallback
-                      launchedQuizTitle = "Latihan 25 Soal • ${mat.subject}"
+                      launchedQuizTitle = "Latihan 25 Soal • Kls $selectedGrade • ${mat.subject}"
                       navigateTab(ROUTE_QUIZ)
                     } else {
                       viewModel.showMessage("Belum ada soal untuk mata pelajaran ini.")
@@ -414,7 +431,6 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
               QuizExamScreen(
                 selectedGrade = selectedGrade,
                 selectedSemester = selectedSemester,
-                allGradesScope = quizGradeAll,
                 allSemestersScope = quizSemesterAll,
                 subjectFilter = quizSubjectFilter,
                 searchQuery = quizQuery,
@@ -426,9 +442,9 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
                   launchedQuizTitle = null
                 },
                 onGradeSemesterChange = viewModel::setGradeAndSemester,
-                onScopeChange = viewModel::setQuizScope,
+                onSemesterScopeChange = viewModel::setQuizSemesterAll,
                 onFilterChange = viewModel::setQuizFilter,
-                onLoadAll25ForSubject = viewModel::loadAll25QuestionsForSubject,
+                onLoad25ForSubject = viewModel::load25QuestionsForSubjectInLockedGrade,
                 onSaveQuestion = viewModel::saveQuestion,
                 onDeleteQuestion = viewModel::deleteQuestion,
                 onImportExcel = viewModel::importQuestionsFromUri,
@@ -442,13 +458,10 @@ fun KikiNandoApp(viewModel: MainViewModel = viewModel()) {
               StudentsScreen(
                 userRole = userRole,
                 activeAvatarKey = activeAvatarKey,
-                gradeFilter = studentGradeFilter,
-                searchQuery = studentQuery,
+                selectedGrade = selectedGrade,
                 students = students,
-                onFilterChange = viewModel::setStudentFilter,
                 onOpenAvatarPicker = { showAvatarPicker = true },
-                onSaveStudent = viewModel::saveStudent,
-                onDeleteStudent = viewModel::deleteStudent,
+                onSaveLockedProfile = viewModel::saveLockedStudentProfile,
                 onExportPdf = { viewModel.exportStudentsPdf(context) },
                 onExportExcel = { viewModel.exportStudentsExcel(context) },
               )

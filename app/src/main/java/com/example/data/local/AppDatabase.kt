@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
     NotificationEntity::class,
     SyncQueueEntity::class,
   ],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,12 +36,8 @@ abstract class AppDatabase : RoomDatabase() {
   abstract fun syncQueueDao(): SyncQueueDao
 
   suspend fun seedIfEmpty() = withContext(Dispatchers.IO) {
-    if (userDao().count() == 0) {
-      CurriculumSeeder.buildInitialUsers().forEach { userDao().insert(it) }
+    if (notificationDao().count() == 0) {
       CurriculumSeeder.buildInitialNotifications().forEach { notificationDao().insert(it) }
-    }
-    if (studentDao().count() == 0) {
-      studentDao().insertAll(CurriculumSeeder.buildInitialStudents())
     }
     if (materialDao().count() == 0) {
       val materials = CurriculumSeeder.buildInitialMaterials()
@@ -56,12 +52,6 @@ abstract class AppDatabase : RoomDatabase() {
     }
     if (badgeDao().count() == 0) {
       badgeDao().insertAll(CurriculumSeeder.buildInitialBadges())
-    }
-    if (studyLogDao().count() == 0) {
-      studyLogDao().insertAll(CurriculumSeeder.buildInitialStudyLogs())
-    }
-    if (examResultDao().count() == 0) {
-      examResultDao().insertAll(CurriculumSeeder.buildInitialResults())
     }
   }
 
